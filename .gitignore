@@ -1,0 +1,10 @@
+/ai-agent-study/
+/ai-agent-frontend/preview/
+/.env
+/.env.*
+!/.env.example
+/bin/
+/data/
+/tmp/
+/.studyharness-test-*/
+*.exe

@@ -1,0 +1,246 @@
+package core
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"golang.org/x/crypto/bcrypt"
+)
+
+type handlers struct{ app *platform.App }
+
+func Register(mux *http.ServeMux, app *platform.App) {
+	h := handlers{app: app}
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("POST /api/auth/login", h.login)
+	mux.HandleFunc("POST /api/auth/register", h.register)
+	mux.HandleFunc("POST /api/auth/logout", h.logout)
+	mux.HandleFunc("POST /api/conversations", h.createConversation)
+	mux.HandleFunc("GET /api/conversations", h.listConversations)
+	mux.HandleFunc("GET /api/conversations/{conversationId}/messages", h.listMessages)
+	mux.HandleFunc("GET /api/notes", h.listNotes)
+	mux.HandleFunc("GET /api/notes/{messageId}", h.getNote)
+	mux.HandleFunc("PUT /api/notes/{messageId}", h.updateNote)
+	mux.HandleFunc("GET /api/metrics/summary", h.metrics)
+}
+
+type credentials struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (h handlers) login(w http.ResponseWriter, r *http.Request) {
+	var input credentials
+	if !platform.Decode(w, r, &input) {
+		return
+	}
+	if strings.TrimSpace(input.Username) == "" || strings.TrimSpace(input.Password) == "" {
+		platform.Error(w, http.StatusBadRequest, "不得为空")
+		return
+	}
+	var userID, hash string
+	err := h.app.DB.QueryRowContext(r.Context(),
+		"select id,password_hash from t_user where username = $1", input.Username).Scan(&userID, &hash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		platform.InternalError(w, err)
+		return
+	}
+	if err != nil || len(input.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password)) != nil {
+		platform.Error(w, http.StatusUnauthorized, "用户名或密码错误")
+		return
+	}
+	h.app.SignIn(w, r, userID)
+	platform.JSON(w, http.StatusOK, map[string]string{"userId": userID})
+}
+
+func (h handlers) register(w http.ResponseWriter, r *http.Request) {
+	var input credentials
+	if !platform.Decode(w, r, &input) {
+		return
+	}
+	switch {
+	case strings.TrimSpace(input.Username) == "":
+		platform.Error(w, http.StatusBadRequest, "username 不能为空")
+		return
+	case platform.TextLen(input.Username) < 2 || platform.TextLen(input.Username) > 50:
+		platform.Error(w, http.StatusBadRequest, "用户名需 2~50 个字符")
+		return
+	case strings.TrimSpace(input.Password) == "":
+		platform.Error(w, http.StatusBadRequest, "password 不能为空")
+		return
+	case platform.TextLen(input.Password) < 6 || platform.TextLen(input.Password) > 72:
+		platform.Error(w, http.StatusBadRequest, "密码需 6~72 个字符")
+		return
+	case len(input.Password) > 72:
+		platform.Error(w, http.StatusBadRequest, "密码需 6~72 个字符，最多 72 字节")
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	var userID string
+	err = h.app.DB.QueryRowContext(r.Context(), `
+		insert into t_user (username,password_hash) values ($1,$2)
+		on conflict (username) do nothing returning id`,
+		strings.TrimSpace(input.Username), string(hash)).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		platform.Error(w, http.StatusBadRequest, "用户名已被占用")
+		return
+	}
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	h.app.SignIn(w, r, userID)
+	platform.JSON(w, http.StatusCreated, map[string]string{"userId": userID})
+}
+
+func (h handlers) logout(w http.ResponseWriter, r *http.Request) {
+	h.app.SignOut(w, r)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type conversation struct {
+	ID        string    `json:"conversationId"`
+	Mode      string    `json:"mode"`
+	Title     *string   `json:"title"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type message struct {
+	ID        int64     `json:"messageId"`
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
+	Type      string    `json:"type"`
+}
+
+func (h handlers) createConversation(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Mode *string }
+	if !platform.Decode(w, r, &input) {
+		return
+	}
+	if input.Mode == nil {
+		platform.Error(w, http.StatusBadRequest, "mode 不能为空")
+		return
+	}
+	switch *input.Mode {
+	case "FREE_CHAT", "SELF_TEST", "PRACTICE", "REVIEW":
+	default:
+		platform.Error(w, http.StatusBadRequest, "请求体不合法")
+		return
+	}
+	user, ok := h.app.User(w, r)
+	if !ok {
+		return
+	}
+	var id string
+	err := h.app.DB.QueryRowContext(r.Context(),
+		"insert into t_conversation (user_id,mode) values ($1,$2) returning id", user, *input.Mode).Scan(&id)
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	w.Header().Set("Location", "/conversations/"+id)
+	platform.JSON(w, http.StatusCreated, map[string]string{"conversationId": id})
+}
+
+func (h handlers) listConversations(w http.ResponseWriter, r *http.Request) {
+	user, ok := h.app.User(w, r)
+	if !ok {
+		return
+	}
+	rows, err := h.app.DB.QueryContext(r.Context(), `
+		select c.id, c.mode, c.updated_at,
+		       (select left(m.content,50) from t_message m
+		        where m.conversation_id=c.id and m.role='USER' order by m.id limit 1)
+		from t_conversation c
+		where c.user_id=$1 and c.mode in ('FREE_CHAT','PRACTICE')
+		order by c.updated_at desc`, user)
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	items := make([]conversation, 0)
+	for rows.Next() {
+		var row conversation
+		if err := rows.Scan(&row.ID, &row.Mode, &row.UpdatedAt, &row.Title); err != nil {
+			platform.InternalError(w, err)
+			return
+		}
+		items = append(items, row)
+	}
+	if err := rows.Err(); err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	platform.JSON(w, http.StatusOK, map[string]any{"conversations": items})
+}
+
+func (h handlers) listMessages(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("conversationId")
+	if !platform.ValidUUID(id) {
+		platform.Error(w, http.StatusBadRequest, "conversationId 不合法")
+		return
+	}
+	user, ok := h.app.User(w, r)
+	if !ok {
+		return
+	}
+	var owned bool
+	err := h.app.DB.QueryRowContext(r.Context(),
+		"select exists(select 1 from t_conversation where id=$1 and user_id=$2)", id, user).Scan(&owned)
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	if !owned {
+		platform.Error(w, http.StatusForbidden, "会话不存在或无权访问")
+		return
+	}
+	rows, err := h.app.DB.QueryContext(r.Context(),
+		"select id,role,content,created_at,type from t_message where conversation_id=$1 order by id", id)
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	messages := make([]message, 0)
+	for rows.Next() {
+		var row message
+		if err := rows.Scan(&row.ID, &row.Role, &row.Content, &row.CreatedAt, &row.Type); err != nil {
+			platform.InternalError(w, err)
+			return
+		}
+		messages = append(messages, row)
+	}
+	if err := rows.Err(); err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	platform.JSON(w, http.StatusOK, map[string]any{"messages": messages})
+}
+
+func optionalInt(w http.ResponseWriter, r *http.Request, name string, fallback int) (int, bool) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return fallback, true
+	}
+	value, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil {
+		platform.Error(w, http.StatusBadRequest, name+" 不合法")
+		return 0, false
+	}
+	return int(value), true
+}

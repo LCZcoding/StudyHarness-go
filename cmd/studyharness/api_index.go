@@ -1,0 +1,180 @@
+package main
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+)
+
+type apiRoute struct {
+	method, path, title, success string
+	public, streaming            bool
+}
+
+func apiIndex(routes []apiRoute) map[string]any {
+	bodies := map[string]map[string]any{
+		"post /auth/login":                jsonBody("username password", "username:s password:s"),
+		"post /auth/register":             jsonBody("username password", "username:s password:s"),
+		"post /conversations":             jsonBody("mode", "mode:s"),
+		"post /ai/chat/stream":            jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
+		"put /notes/{messageId}":          jsonBody("content", "content:s"),
+		"post /annotations/ask":           jsonBody("targetType targetId quote question", "targetType:s targetId:s blockKey:s quote:s question:s parentId:i"),
+		"patch /annotations/{id}":         jsonBody("answer", "answer:s"),
+		"post /knowledge-items":           jsonBody("title content", "title:s content:s"),
+		"post /knowledge-items/upload":    requestBody("multipart/form-data", "file", "title:s file:f"),
+		"post /quiz/generate":             jsonBody("knowledgeItemId", "knowledgeItemId:u"),
+		"post /quiz/{questionId}/attempt": jsonBody("answer", "answer:s"),
+		"post /quiz/{questionId}/help":    jsonBody("question", "question:s"),
+		"post /practice/guide":            jsonBody("knowledgeItemId", "knowledgeItemId:u goal:s"),
+	}
+	toQuery := map[string][]string{
+		"/ai/love_app/chat/sync": {"message:s", "chatId:s"},
+		"/ai/love_app/chat/sse":  {"message:s", "chatId:s"},
+		"/ai/manus/chat":         {"message:s", "chatId:s"},
+		"/notes":                 {"limit:i"},
+		"/annotations":           {"targetType:s", "targetId:s"},
+		"/metrics/summary":       {"days:i"},
+	}
+	paths := make(map[string]map[string]any)
+	for _, route := range routes {
+		responses := map[string]any{
+			route.success: map[string]any{"description": "成功"},
+			"400":         map[string]any{"description": "请求不合法"},
+		}
+		if route.streaming {
+			responses[route.success] = map[string]any{"description": "流式响应",
+				"content": map[string]any{"text/event-stream": map[string]any{"schema": apiType("s")}}}
+		}
+		operation := map[string]any{"summary": route.title, "responses": responses}
+		if !route.public {
+			operation["security"] = []map[string][]string{{"session": {}}}
+			responses["401"] = map[string]any{"description": "未登录"}
+			responses["403"] = map[string]any{"description": "无权访问"}
+		}
+		params := make([]map[string]any, 0)
+		for _, segment := range strings.Split(route.path, "/") {
+			if !strings.HasPrefix(segment, "{") {
+				continue
+			}
+			name := strings.Trim(segment, "{}")
+			kind := "i"
+			if name == "conversationId" || name == "knowledgeItemId" {
+				kind = "u"
+			}
+			params = append(params, map[string]any{"name": name, "in": "path", "required": true, "schema": apiType(kind)})
+		}
+		if route.method == "get" {
+			for _, field := range toQuery[route.path] {
+				name, kind, _ := strings.Cut(field, ":")
+				required := route.path == "/annotations" || name == "message"
+				params = append(params, map[string]any{"name": name, "in": "query", "required": required, "schema": apiType(kind)})
+			}
+		}
+		if len(params) > 0 {
+			operation["parameters"] = params
+		}
+		if body := bodies[route.method+" "+route.path]; body != nil {
+			operation["requestBody"] = body
+		}
+		if paths[route.path] == nil {
+			paths[route.path] = make(map[string]any)
+		}
+		paths[route.path][route.method] = operation
+	}
+	return map[string]any{
+		"openapi": "3.0.3",
+		"info":    map[string]string{"title": "StudyHarness API", "version": "1.0.0"},
+		"servers": []map[string]string{{"url": "/api"}},
+		"paths":   paths,
+		"components": map[string]any{
+			"securitySchemes": map[string]any{
+				"session": map[string]string{"type": "apiKey", "in": "cookie", "name": "JSESSIONID"},
+			},
+		},
+	}
+}
+
+func apiType(kind string) map[string]string {
+	switch kind {
+	case "u":
+		return map[string]string{"type": "string", "format": "uuid"}
+	case "i":
+		return map[string]string{"type": "integer", "format": "int64"}
+	case "b":
+		return map[string]string{"type": "boolean"}
+	case "f":
+		return map[string]string{"type": "string", "format": "binary"}
+	default:
+		return map[string]string{"type": "string"}
+	}
+}
+
+func jsonBody(required, fields string) map[string]any {
+	return requestBody("application/json", required, fields)
+}
+
+func requestBody(mediaType, required, fields string) map[string]any {
+	properties := make(map[string]any)
+	for _, field := range strings.Fields(fields) {
+		name, kind, _ := strings.Cut(field, ":")
+		properties[name] = apiType(kind)
+	}
+	schema := map[string]any{"type": "object", "properties": properties, "required": strings.Fields(required)}
+	return map[string]any{"required": true, "content": map[string]any{mediaType: map[string]any{"schema": schema}}}
+}
+
+func setupAPIIndex(mux *http.ServeMux) {
+	routes := []apiRoute{
+		{"get", "/health", "健康检查", "200", true, false},
+		{"post", "/auth/register", "注册并登录", "201", true, false},
+		{"post", "/auth/login", "登录", "200", true, false},
+		{"post", "/auth/logout", "退出登录", "204", true, false},
+		{"post", "/conversations", "新建会话", "201", false, false},
+		{"get", "/conversations", "查询会话列表", "200", false, false},
+		{"get", "/conversations/{conversationId}/messages", "查询会话消息", "200", false, false},
+		{"post", "/ai/chat/stream", "流式对话与笔记生成", "200", false, true},
+		{"get", "/ai/love_app/chat/sync", "旧版同步对话", "200", true, false},
+		{"get", "/ai/love_app/chat/sse", "旧版流式对话", "200", true, true},
+		{"get", "/ai/manus/chat", "LiManus 助手", "200", true, true},
+		{"get", "/notes", "查询笔记列表", "200", false, false},
+		{"get", "/notes/{messageId}", "读取笔记", "200", false, false},
+		{"put", "/notes/{messageId}", "保存笔记正文", "200", false, false},
+		{"get", "/annotations", "查询批注", "200", false, false},
+		{"post", "/annotations/ask", "创建批注或追问", "200", false, false},
+		{"patch", "/annotations/{id}", "编辑批注", "200", false, false},
+		{"delete", "/annotations/{id}", "删除批注", "200", false, false},
+		{"get", "/knowledge-items", "查询资料", "200", false, false},
+		{"get", "/knowledge-items/{knowledgeItemId}", "读取资料章节", "200", false, false},
+		{"post", "/knowledge-items", "添加文本资料", "201", false, false},
+		{"post", "/knowledge-items/upload", "上传资料", "201", false, false},
+		{"post", "/quiz/generate", "生成测验", "200", false, false},
+		{"get", "/quiz/conversations/{conversationId}", "读取测验", "200", false, false},
+		{"post", "/quiz/{questionId}/attempt", "提交作答", "200", false, false},
+		{"post", "/quiz/{questionId}/help", "题目求助", "200", false, false},
+		{"get", "/quiz/{questionId}/help", "查询求助历史", "200", false, false},
+		{"post", "/quiz/{questionId}/skip", "跳过题目", "200", false, false},
+		{"get", "/todos", "查询待办", "200", false, false},
+		{"post", "/review/start", "开始复习", "200", false, false},
+		{"get", "/progress", "查询学习进度", "200", false, false},
+		{"post", "/practice/guide", "生成演练方案", "200", false, false},
+		{"get", "/metrics/summary", "查询 AI 调用统计", "200", false, false},
+	}
+	index := apiIndex(routes)
+	serve := func(w http.ResponseWriter, _ *http.Request) { platform.JSON(w, http.StatusOK, index) }
+	mux.HandleFunc("GET /api/v3/api-docs", serve)
+	mux.HandleFunc("GET /api/v3/api-docs/default", serve)
+	mux.HandleFunc("GET /api/doc.html", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/api/swagger-ui.html", http.StatusTemporaryRedirect)
+	})
+	mux.HandleFunc("GET /api/swagger-ui.html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>StudyHarness API</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css">
+<div id="swagger-ui"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+<script>SwaggerUIBundle({url:"/api/v3/api-docs",dom_id:"#swagger-ui",withCredentials:true})</script>
+</html>`))
+	})
+}
