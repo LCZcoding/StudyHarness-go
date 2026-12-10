@@ -12,12 +12,13 @@ import (
 	"testing"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
 )
 
 func TestChatValidationPrecedesAuthentication(t *testing.T) {
-	mux := http.NewServeMux()
-	Register(mux, &platform.App{})
+	mux := gin.New()
+	Register(mux.Group("/api"), &platform.App{})
 	for _, tc := range []struct {
 		body, message string
 		status        int
@@ -43,8 +44,8 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	defer model.Close()
 	app := &platform.App{DB: db, HistoryChars: 8000,
 		AI: &platform.Client{BaseURL: model.URL, Model: "test-model", HTTP: model.Client()}}
-	mux := http.NewServeMux()
-	Register(mux, app)
+	mux := gin.New()
+	Register(mux.Group("/api"), app)
 	owner := createTestUser(t, db, "owner")
 	other := createTestUser(t, db, "other")
 	var conversationID string

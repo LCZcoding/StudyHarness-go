@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 	"github.com/lib/pq"
 )
 
 func TestQuizReadRoutes(t *testing.T) {
-	mux := http.NewServeMux()
-	Register(mux, &platform.App{})
+	mux := gin.New()
+	Register(mux.Group("/api"), &platform.App{})
 	for path, want := range map[string]int{
 		"/api/quiz/1/help": 401,
 		"/api/quiz/conversations/242df698-1f86-4685-8c9a-257344097bc6": 401,
@@ -45,8 +46,8 @@ func TestPostgresLearningWorkflow(t *testing.T) {
 		BaseURL: "http://model.test/v1", Model: "stub",
 		HTTP: &http.Client{Transport: modelTransport{}},
 	}}
-	mux := http.NewServeMux()
-	Register(mux, app)
+	mux := gin.New()
+	Register(mux.Group("/api"), app)
 	ownerCookie, otherCookie := signIn(app, owner), signIn(app, other)
 	generate := func() quizResponse[question] {
 		return decodeResponse[quizResponse[question]](t, callLearning(t, mux, ownerCookie, "POST", "/api/quiz/generate",

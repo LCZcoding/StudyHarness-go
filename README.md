@@ -80,7 +80,10 @@ go test -count=1 ./...
 
 cd ai-agent-frontend
 npm ci
+npm test
 npm run build
 ```
 
-项目入口是 `cmd/studyharness` 和 `cmd/images-search-mcp`。学习业务位于 `internal/learning`，对话和批注位于 `internal/chat`，资料导入和检索位于 `internal/materials`。
+GitHub Actions 在 PR 和推送到 `main` 时执行 Go 构建、测试和检查，并分别运行 PostgreSQL 集成测试与前端检查。`npm test` 会运行 `scripts/verify-*.mjs`。
+
+项目入口是 `cmd/studyharness` 和 `cmd/images-search-mcp`。StudyHarness 的 HTTP 路由通过 Gin 注册，学习业务位于 `internal/learning`，对话和批注位于 `internal/chat`，资料导入和检索位于 `internal/materials`。

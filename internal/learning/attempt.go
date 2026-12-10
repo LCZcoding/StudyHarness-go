@@ -204,7 +204,7 @@ func (s service) help(ctx context.Context, userID string, questionID int64, user
 		return "", err
 	}
 	defer tx.Rollback()
-	// The row lock from the update keeps concurrent question/answer pairs together.
+	// 更新会话取得行锁，后续写入的同一组问答在事务内保持相邻。
 	if _, err = tx.ExecContext(ctx, `update t_question set help_used=true where id=$1`, questionID); err != nil {
 		return "", err
 	}

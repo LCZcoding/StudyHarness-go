@@ -191,8 +191,7 @@ func generatePDF(root *os.Root, path, content string, images []string) (string, 
 			skipped = append(skipped, imagePath)
 			continue
 		}
-		// Register against a separate document first so an unreadable image
-		// cannot mark the document carrying the user's text as failed.
+		// 先用单独的文档尝试注册图片，图片无法读取时还可以继续导出用户的文字。
 		options := fpdf.ImageOptions{ImageType: kind}
 		probe := fpdf.New("P", "mm", "A4", "")
 		info := probe.RegisterImageOptionsReader("image", options, bytes.NewReader(data))

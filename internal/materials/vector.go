@@ -20,7 +20,7 @@ const (
 	snippetChars      = 200
 )
 
-// Source is a user-owned excerpt and the full text supplied to the model.
+// Source 记录当前用户召回的片段，以及提供给模型的上下文全文。
 type Source struct {
 	KnowledgeItemID *string  `json:"knowledgeItemId"`
 	Title           *string  `json:"title"`
@@ -30,7 +30,7 @@ type Source struct {
 	Content         string   `json:"-"`
 }
 
-// InitVector reuses the table and index created by the Java backend.
+// InitVector 沿用 Java 后端创建的向量表和索引，让已有向量可以继续按原模型检索。
 func InitVector(ctx context.Context, app *platform.App) error {
 	if !app.VectorEnabled {
 		return nil
@@ -55,7 +55,7 @@ func InitVector(ctx context.Context, app *platform.App) error {
 	return tx.Commit()
 }
 
-// Retrieve returns the five nearest chunks within the current user's library.
+// Retrieve 只在当前用户的资料库中召回，按向量距离返回最多五个片段。
 func Retrieve(ctx context.Context, app *platform.App, userID, query string) ([]Source, error) {
 	if !app.VectorEnabled {
 		return nil, nil

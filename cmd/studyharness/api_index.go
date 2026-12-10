@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 )
 
 type apiRoute struct {
@@ -124,7 +125,7 @@ func requestBody(mediaType, required, fields string) map[string]any {
 	return map[string]any{"required": true, "content": map[string]any{mediaType: map[string]any{"schema": schema}}}
 }
 
-func setupAPIIndex(mux *http.ServeMux) {
+func setupAPIIndex(api *gin.RouterGroup) {
 	routes := []apiRoute{
 		{"get", "/health", "健康检查", "200", true, false},
 		{"post", "/auth/register", "注册并登录", "201", true, false},
@@ -162,12 +163,12 @@ func setupAPIIndex(mux *http.ServeMux) {
 	}
 	index := apiIndex(routes)
 	serve := func(w http.ResponseWriter, _ *http.Request) { platform.JSON(w, http.StatusOK, index) }
-	mux.HandleFunc("GET /api/v3/api-docs", serve)
-	mux.HandleFunc("GET /api/v3/api-docs/default", serve)
-	mux.HandleFunc("GET /api/doc.html", func(w http.ResponseWriter, r *http.Request) {
+	platform.GET(api, "/v3/api-docs", serve)
+	platform.GET(api, "/v3/api-docs/default", serve)
+	platform.GET(api, "/doc.html", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/api/swagger-ui.html", http.StatusTemporaryRedirect)
 	})
-	mux.HandleFunc("GET /api/swagger-ui.html", func(w http.ResponseWriter, _ *http.Request) {
+	platform.GET(api, "/swagger-ui.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>StudyHarness API</title>

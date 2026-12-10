@@ -75,7 +75,7 @@ func (s service) draftInterleaved(ctx context.Context, userID, document string) 
 	}
 	tasks, err := s.draft(ctx, userID, content, 1, false, verified)
 	if err != nil {
-		// A model failure leaves all three slots available for existing due questions.
+		// 生成交错练习题失败时，把三个题位都留给现有到期题，让本轮复习仍可开始。
 		return interleavedQuestion{}, nil
 	}
 	q.task = tasks[0]

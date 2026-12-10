@@ -37,6 +37,8 @@ type session struct {
 	expires time.Time
 }
 
+// SignIn 轮换当前浏览器的会话令牌，并通过 HttpOnly Cookie 返回新令牌。
+// 当前会话存放在进程内，浏览器提交令牌后由服务端检查用户身份和闲置期限。
 func (a *App) SignIn(w http.ResponseWriter, r *http.Request, userID string) {
 	token := hex.EncodeToString(randBytes(32))
 	now := time.Now()
@@ -70,6 +72,7 @@ func randBytes(size int) []byte {
 	return value
 }
 
+// SignOut 移除服务端会话，并通知浏览器清除已识别的会话 Cookie。
 func (a *App) SignOut(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
@@ -87,6 +90,7 @@ func (a *App) SignOut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// User 读取当前用户身份。会话无效时直接返回统一的 401 JSON 响应。
 func (a *App) User(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if userID := a.UserID(r); userID != "" {
 		return userID, true
@@ -95,6 +99,8 @@ func (a *App) User(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return "", false
 }
 
+// UserID 只认服务端保存的会话。命中时延长服务端闲置期限，过期时移除会话。
+// 读取、续期与登出共用互斥锁，使并发请求对同一个令牌的操作按顺序生效。
 func (a *App) UserID(r *http.Request) string {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		now := time.Now()

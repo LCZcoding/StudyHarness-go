@@ -55,7 +55,7 @@ func SSEHandler(server *mcp.Server) http.Handler {
 	return mux
 }
 
-// Search returns regular-size Unsplash photo URLs in provider order.
+// Search 按 Unsplash 返回的顺序提供常规尺寸的图片链接。
 func Search(ctx context.Context, accessKey, query string) ([]string, error) {
 	if strings.TrimSpace(accessKey) == "" {
 		return nil, errors.New("UNSPLASH_ACCESS_KEY is missing")

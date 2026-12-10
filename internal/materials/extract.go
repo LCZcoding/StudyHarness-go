@@ -39,8 +39,8 @@ func extractDocument(ctx context.Context, filename string, data []byte) (string,
 }
 
 func extractPDF(ctx context.Context, data []byte) (text string, err error) {
-	// Some malformed streams panic inside the PDF parser. Report a bad upload
-	// without losing the HTTP connection.
+	// PDF 解析器遇到部分损坏的数据流会 panic。这里将异常转换为上传错误，
+	// 以便客户端通过正常的 HTTP 响应收到失败原因。
 	defer func() {
 		if recover() != nil {
 			text, err = "", errPDF

@@ -18,6 +18,7 @@ import (
 
 	dbschema "github.com/LCZcoding/StudyHarness-go/db"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
 )
 
@@ -64,8 +65,8 @@ func TestMaterialsEndpointsPostgres(t *testing.T) {
 		}
 	}
 	app := &platform.App{DB: db}
-	mux := http.NewServeMux()
-	Register(mux, app)
+	mux := gin.New()
+	Register(mux.Group("/api"), app)
 	session := func(user string) *http.Cookie {
 		w := httptest.NewRecorder()
 		app.SignIn(w, httptest.NewRequest(http.MethodPost, "/api/auth/login", nil), user)

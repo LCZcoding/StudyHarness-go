@@ -97,7 +97,7 @@ func unfinishedSelfTest(ctx context.Context, db dbQueryer, userID, itemID string
 	return id, err
 }
 
-// Both the quiz and the todo list use the same eligibility predicate for retries.
+// 测验与待办共用这条重试条件，让待办里可重试的题进入测验时仍按同一规则判断。
 const retryQuestionFrom = `
 	with latest as (
 		select distinct on (question_id) question_id, verdict, attempt_no

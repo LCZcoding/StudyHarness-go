@@ -93,7 +93,7 @@ func locateBlock(fullText, quote string) string {
 	positionUTF16 := platform.TextLen(fullText[:position])
 	start := max(0, positionUTF16-window)
 	end := min(len(text), positionUTF16+platform.TextLen(quote)+window)
-	// Keep both halves of a supplementary character out of a clipped edge.
+	// 按 UTF-16 单元裁剪时避开代理对的中间位置，保留完整字符。
 	if start > 0 && utf16.IsSurrogate(rune(text[start])) && text[start] >= 0xDC00 {
 		start++
 	}

@@ -129,8 +129,8 @@ func (s service) progress(ctx context.Context, userID string) (progressView, err
 	if result.DueCount, err = countDue(ctx, s.app.DB, userID); err != nil {
 		return progressView{}, err
 	}
-	// Java groups PostgreSQL timestamps by Shanghai calendar date. Use the
-	// same calendar for the streak and the eight Monday-aligned buckets.
+	// 连续学习天数和最近八周的作答量按上海时间计算，每周从周一开始。
+	// 与 Java 版使用同一个日历，切换后端时午夜附近的学习记录仍归到原来的日期。
 	today := time.Now().In(time.FixedZone("Asia/Shanghai", 8*60*60))
 	rows, err := s.app.DB.QueryContext(ctx, `
 		select (created_at at time zone 'Asia/Shanghai')::date, count(*)
