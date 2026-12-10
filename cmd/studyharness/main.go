@@ -78,10 +78,7 @@ func run() error {
 		HistoryChars: historyChars, VectorEnabled: vector, SecureCookies: secureCookies, HTTPSProxyIP: httpsProxyIP,
 	}
 	if byok {
-		app.DeepSeekKeys, err = platform.NewDeepSeekKeys(database, os.Getenv("STUDY_DEEPSEEK_KEY_ENCRYPTION_KEY"), nil)
-		if err != nil {
-			return err
-		}
+		app.DeepSeekKeys = platform.NewDeepSeekKeys(nil)
 	}
 	if err := initialize(ctx, app, initDB); err != nil {
 		return err
@@ -162,9 +159,6 @@ func initialize(ctx context.Context, app *platform.App, initDB bool) error {
 			if _, err := app.DB.ExecContext(startup, dbschema.MigrationV4); err != nil {
 				return fmt.Errorf("migrate study schema to V4: %w", err)
 			}
-		}
-		if _, err := app.DB.ExecContext(startup, dbschema.AccountSchema); err != nil {
-			return fmt.Errorf("initialize account schema: %w", err)
 		}
 	}
 	if initDB && app.VectorEnabled {

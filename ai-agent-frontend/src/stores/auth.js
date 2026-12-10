@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { getSession } from '../api/auth.js'
+import { setBrowserKeyAccount } from '../api/browserKey.js'
 
 // JSESSIONID 是 HttpOnly Cookie，JS 读不到；而且"有 Cookie ≠ 已登录"
 // （未登录请求也会被 Spring 发一个空会话）。所以登录态由前端用一个显式标记记住，
@@ -21,7 +22,7 @@ export const currentUsername = ref(storage?.getItem(USERNAME_KEY) || '')
 export function restoreAuth() {
   if (sessionCheck) return sessionCheck
   const check = getSession().then((session) => {
-    if (sessionCheck === check && session?.userId) setAuth(session.username)
+    if (sessionCheck === check && session?.userId) setAuth(session)
   }).catch((error) => {
     if (sessionCheck !== check) return
     if (error.response?.status === 401) clearAuth()
@@ -31,10 +32,11 @@ export function restoreAuth() {
   return check
 }
 
-export function setAuth(username) {
+export function setAuth({ username, userId, requiresKey }) {
   storage?.setItem(AUTH_KEY, '1')
   storage?.setItem(USERNAME_KEY, username || '')
   currentUsername.value = username || ''
+  setBrowserKeyAccount(requiresKey ? userId : '')
   isAuthenticated.value = true
   sessionCheck = Promise.resolve()
 }
@@ -44,6 +46,7 @@ export function clearAuth() {
   storage?.removeItem(AUTH_KEY)
   storage?.removeItem(USERNAME_KEY)
   currentUsername.value = ''
+  setBrowserKeyAccount('')
   isAuthenticated.value = false
   sessionCheck = undefined
 }

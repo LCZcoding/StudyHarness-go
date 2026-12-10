@@ -2,74 +2,50 @@ package platform
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"database/sql"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
 const deepSeekModel = "deepseek-flash"
+const deepSeekBaseURL = "https://api.deepseek.com"
 
 type KeyStorageMode string
 
-const (
-	KeySession    KeyStorageMode = "session"
-	KeyRemembered KeyStorageMode = "remembered"
-)
+const KeySession KeyStorageMode = "session"
 
-// DeepSeekKeyStatus 只包含有效保存方式与账号长期副本是否存在，用于显示和确认切换。
+// DeepSeekKeyStatus 只描述当前服务端会话是否有 Key。浏览器保存状态由前端管理。
 type DeepSeekKeyStatus struct {
-	StorageMode      KeyStorageMode `json:"storageMode,omitempty"`
-	HasRememberedKey bool           `json:"hasRememberedKey"`
+	StorageMode KeyStorageMode `json:"storageMode,omitempty"`
 }
 
-// DeepSeekKeys 验证 Key 并管理账号记住的加密副本。临时 Key 由登录会话持有。
+// DeepSeekKeys 验证会话 Key。临时 Key 只由登录会话持有。
 type DeepSeekKeys struct {
-	db     *sql.DB
-	cipher cipher.AEAD
-	http   *http.Client
+	http *http.Client
+
+	relayMu sync.Mutex
+	relays  map[string]*browserModelRelay
 }
 
 // NewDeepSeekKeys 只允许向 DeepSeek 官方地址发送用户 Key。拒绝重定向，
 // 避免上游重定向将认证信息交给其他地址。测试可以用 transport 模拟上游。
-func NewDeepSeekKeys(db *sql.DB, encodedKey string, transport http.RoundTripper) (*DeepSeekKeys, error) {
-	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encodedKey))
-	if err != nil || len(key) != 32 {
-		return nil, errors.New("STUDY_DEEPSEEK_KEY_ENCRYPTION_KEY 需要 Base64 编码的 32 字节密钥")
-	}
-	block, err := aes.NewCipher(key)
-	clear(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		return nil, err
-	}
-	return &DeepSeekKeys{db: db, cipher: aead, http: &http.Client{
+func NewDeepSeekKeys(transport http.RoundTripper) *DeepSeekKeys {
+	return &DeepSeekKeys{http: &http.Client{
 		Transport: transport,
 		Timeout:   180 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
-	}}, nil
+	}}
 }
 
 func (s *DeepSeekKeys) client(key string) *Client {
 	return &Client{
-		BaseURL: "https://api.deepseek.com", Model: deepSeekModel, APIKey: key,
+		BaseURL: deepSeekBaseURL, Model: deepSeekModel, APIKey: key,
 		HTTP: s.http, userDeepSeekKey: true,
 	}
-}
-
-func (s *DeepSeekKeys) hasRememberedKey(ctx context.Context, userID string) (bool, error) {
-	var configured bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM t_user_deepseek_key WHERE user_id=$1)`, userID).Scan(&configured)
-	return configured, err
 }
 
 func (s *DeepSeekKeys) validate(ctx context.Context, key string) error {
@@ -107,21 +83,6 @@ func (s *DeepSeekKeys) validate(ctx context.Context, key string) error {
 	return modelAccessError{http.StatusUnprocessableEntity, "这把 Key 无法使用 deepseek-flash"}
 }
 
-func (s *DeepSeekKeys) remember(ctx context.Context, userID, key string) error {
-	// 用账号 ID 绑定密文，防止跨账号使用复制的密文。
-	ciphertext := s.cipher.Seal(nil, nil, []byte(key), []byte(userID))
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO t_user_deepseek_key (user_id, ciphertext) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, updated_at=now()`,
-		userID, ciphertext)
-	return err
-}
-
-func (s *DeepSeekKeys) forget(ctx context.Context, userID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM t_user_deepseek_key WHERE user_id=$1`, userID)
-	return err
-}
-
 // lockKeySession 在验证后重新检查会话。登出或过期的请求无法提交设置，也无法获取临时 Key。
 // 调用方持有单个会话的锁直到当前读写完成，避免和登出、清除或同一会话的替换交错。
 func lockKeySession(ctx context.Context, userID string) (*session, error) {
@@ -138,34 +99,23 @@ func lockKeySession(ctx context.Context, userID string) (*session, error) {
 	return current, nil
 }
 
-// DeepSeekKeyStatus 查询当前会话可用的 Key。当前会话的临时 Key 优先于账号长期副本。
+// DeepSeekKeyStatus 查询当前服务端会话中是否有临时 Key。
 func (a *App) DeepSeekKeyStatus(ctx context.Context, userID string) (DeepSeekKeyStatus, error) {
 	current, err := lockKeySession(ctx, userID)
 	if err != nil {
 		return DeepSeekKeyStatus{}, err
 	}
 	defer current.mu.Unlock()
-	hasRemembered, err := a.DeepSeekKeys.hasRememberedKey(ctx, userID)
-	if err != nil {
-		return DeepSeekKeyStatus{}, err
+	if current.deepSeekKey != "" {
+		return DeepSeekKeyStatus{StorageMode: KeySession}, nil
 	}
-	status := DeepSeekKeyStatus{HasRememberedKey: hasRemembered}
-	switch {
-	case current.deepSeekKey != "":
-		status.StorageMode = KeySession
-	case hasRemembered:
-		status.StorageMode = KeyRemembered
-	}
-	return status, nil
+	return DeepSeekKeyStatus{}, nil
 }
 
-// SaveDeepSeekKey 默认只保存到当前会话。任何有效配置的清除都在新 Key 验证成功后进行。
-func (a *App) SaveDeepSeekKey(ctx context.Context, userID, key string, mode KeyStorageMode, forgetRemembered bool) error {
-	if mode == "" {
-		mode = KeySession
-	}
-	if mode != KeySession && mode != KeyRemembered {
-		return modelAccessError{http.StatusBadRequest, "请选择有效的 Key 保存方式"}
+// SaveDeepSeekKey 验证成功后替换当前会话里的 Key。旧版客户端不能再请求长期存储。
+func (a *App) SaveDeepSeekKey(ctx context.Context, userID, key string, mode KeyStorageMode) error {
+	if mode != "" && mode != KeySession {
+		return modelAccessError{http.StatusBadRequest, "此接口只接受会话 Key，请更新页面后重试"}
 	}
 	keys := a.DeepSeekKeys
 	key = strings.TrimSpace(key)
@@ -178,26 +128,6 @@ func (a *App) SaveDeepSeekKey(ctx context.Context, userID, key string, mode KeyS
 	}
 	defer current.mu.Unlock()
 
-	if mode == KeyRemembered {
-		if err := keys.remember(ctx, userID, key); err != nil {
-			return err
-		}
-		current.deepSeekKey = ""
-		return nil
-	}
-	if forgetRemembered {
-		if err := keys.forget(ctx, userID); err != nil {
-			return err
-		}
-	} else {
-		hasRemembered, err := keys.hasRememberedKey(ctx, userID)
-		if err != nil {
-			return err
-		}
-		if hasRemembered {
-			return modelAccessError{http.StatusConflict, "切换前请确认移除账号长期保存的 Key"}
-		}
-	}
 	current.deepSeekKey = key
 	return nil
 }
@@ -209,11 +139,8 @@ func (a *App) RemoveDeepSeekKey(ctx context.Context, userID string) error {
 		return err
 	}
 	defer current.mu.Unlock()
-	if current.deepSeekKey != "" {
-		current.deepSeekKey = ""
-		return nil
-	}
-	return a.DeepSeekKeys.forget(ctx, userID)
+	current.deepSeekKey = ""
+	return nil
 }
 
 // ModelClient 根据通过认证的会话获取 Key。一次请求拿到的凭证只用于该次调用。
@@ -226,25 +153,15 @@ func (a *App) ModelClient(ctx context.Context, userID string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer current.mu.Unlock()
-	if current.deepSeekKey != "" {
-		return keys.client(current.deepSeekKey), nil
+	key := current.deepSeekKey
+	current.mu.Unlock()
+	if browser, ok := ctx.Value(browserModelContextKey{}).(*browserModelRequest); ok {
+		return keys.browserClient(current, browser)
 	}
-	var ciphertext []byte
-	err = keys.db.QueryRowContext(ctx, `SELECT ciphertext FROM t_user_deepseek_key WHERE user_id=$1`, userID).Scan(&ciphertext)
-	if errors.Is(err, sql.ErrNoRows) {
+	if key == "" {
 		return nil, modelAccessError{http.StatusPreconditionRequired, "请先在设置中配置 DeepSeek API Key"}
 	}
-	if err != nil {
-		return nil, err
-	}
-	key, err := keys.cipher.Open(nil, nil, ciphertext, []byte(userID))
-	if err != nil {
-		return nil, modelAccessError{http.StatusUnprocessableEntity, "已保存的 DeepSeek API Key 无法读取，请重新配置"}
-	}
-	client := keys.client(string(key))
-	clear(key)
-	return client, nil
+	return keys.client(key), nil
 }
 
 type modelAccessError struct {

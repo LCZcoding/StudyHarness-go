@@ -1,8 +1,28 @@
 import request from './request.js'
+import { getBrowserKeyExpiry, keyAccountHeaders, removeBrowserKey, saveBrowserKey } from './browserKey.js'
 
-export const getAISettings = () => request.get('/settings/ai')
+export async function getAISettings() {
+  const settings = await request.get('/settings/ai', { headers: keyAccountHeaders() })
+  const expiresAt = settings.requiresKey ? getBrowserKeyExpiry() : null
+  if (expiresAt) return { ...settings, configured: true, storageMode: 'browser', expiresAt }
+  return settings
+}
 
-export const saveDeepSeekKey = (key, storageMode, forgetRemembered) =>
-  request.put('/settings/ai/key', { key, storageMode, forgetRemembered })
+export async function saveDeepSeekKey(key, storageMode) {
+  const headers = keyAccountHeaders()
+  if (storageMode === 'browser') return saveBrowserKey(key, () => clearSessionKey(headers))
+  await request.put('/settings/ai/key', { key, storageMode: 'session' }, { headers })
+  if (getBrowserKeyExpiry()) removeBrowserKey()
+}
 
-export const removeDeepSeekKey = () => request.delete('/settings/ai/key')
+const clearSessionKey = (headers) => request.delete('/settings/ai/key', { headers })
+
+export async function removeDeepSeekKey(storageMode) {
+  const headers = keyAccountHeaders()
+  if (storageMode === 'browser') {
+    await request.get('/settings/ai', { headers })
+    if (keyAccountHeaders()['X-Study-Settings-Account'] === headers['X-Study-Settings-Account']) removeBrowserKey()
+    return
+  }
+  await clearSessionKey(headers)
+}

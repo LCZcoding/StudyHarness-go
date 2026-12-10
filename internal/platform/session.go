@@ -51,7 +51,7 @@ func (a *App) setSessionCookie(w http.ResponseWriter, token string, maxAge int) 
 	})
 }
 
-// SignOut 清除当前会话和浏览器 Cookie。账号记住的 Key 由设置页单独管理。
+// SignOut 清除当前会话及其临时 Key。浏览器长存副本由设置页单独管理。
 func (a *App) SignOut(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		a.discardSession(cookie.Value)
@@ -62,7 +62,12 @@ func (a *App) SignOut(w http.ResponseWriter, r *http.Request) {
 // User 认证并续期，将本次通过认证的会话交给后续业务。同账号的多个会话各有独立的状态。
 func (a *App) User(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if current, token := a.sessionUser(r); current != nil {
-		*r = *r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, current))
+		ctx := context.WithValue(r.Context(), sessionContextKey{}, current)
+		// 浏览器返回的模型文本由用户端提供。旧版服务器工具和代理入口使用原服务端模型通道。
+		if id := r.Header.Get("X-Study-Browser-Model"); r.Method == http.MethodPost && a.IsHTTPS(r) && id != "" {
+			ctx = context.WithValue(ctx, browserModelContextKey{}, &browserModelRequest{id: id, ctx: r.Context()})
+		}
+		*r = *r.WithContext(ctx)
 		a.setSessionCookie(w, token, int(sessionIdle/time.Second))
 		return current.userID, true
 	}

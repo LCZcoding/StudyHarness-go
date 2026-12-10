@@ -8,7 +8,7 @@
 -- 执行顺序不可颠倒（外键依赖）：t_user -> t_conversation -> t_message
 -- 本脚本面向「空库一次性建全」：所有语句都是 CREATE ... IF NOT EXISTS，不会补列、不会改约束。
 --
--- 本脚本创建 14 张学习业务表。Go 版账号凭据另外使用 account-schema.sql。
+-- 本脚本创建 14 张学习业务表。
 -- vector_store 表（RAG 用）由 Go 服务在启用 pgvector 初始化时创建，
 -- 与 Java 版 Spring AI 的 PgVectorStore 表兼容。目标 PostgreSQL 需要安装扩展。
 --

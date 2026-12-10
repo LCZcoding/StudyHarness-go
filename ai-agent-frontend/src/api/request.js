@@ -1,4 +1,8 @@
 import axios from 'axios'
+import { openBrowserModel } from './browserKey.js'
+
+const modelPosts = /^\/(?:quiz\/(?:generate|[^/]+\/(?:attempt|help))|review\/start|practice\/guide|annotations\/ask|knowledge-items(?:\/upload)?)$/
+const defaultAdapter = axios.getAdapter(axios.defaults.adapter)
 
 // Axios 实例：用于普通 REST 请求
 // baseURL 固定 /api，配合 Vite dev proxy 转发到 http://localhost:8123
@@ -9,7 +13,18 @@ const request = axios.create({
   // dev 走 Vite proxy 时前后端同源，Cookie 本来就会带；一旦前端构建后部署到别的域，
   // 少了这一行就会全部 401。
   // 跨域带上token
-  withCredentials: true
+  withCredentials: true,
+  // 只给确实可能调用模型的接口连接通道，避免影响登录、查询等普通请求。
+  async adapter(config) {
+    const usesModel = config.method === 'post' && modelPosts.test(config.url)
+    const browser = usesModel ? await openBrowserModel(config.signal) : null
+    if (browser) config.headers.set('X-Study-Browser-Model', browser.id)
+    try {
+      return await defaultAdapter(config)
+    } finally {
+      browser?.close()
+    }
+  }
   // 不要在这里写死 Content-Type: application/json。
   // axios 的默认 transformRequest 判断到「头是 application/json + 数据是 FormData」时，
   // 会把 FormData 整个 JSON.stringify 掉（axios/lib/defaults/index.js），

@@ -1,4 +1,5 @@
 import { clearAuth } from '../stores/auth.js'
+import { BrowserKeyError } from '../api/browserKey.js'
 
 /**
  * 统一处理接口错误，避免每个页面各写一遍 401 判断。
@@ -16,5 +17,5 @@ export function redirectOn401(error, router, route) {
 
 /** 取服务端 message；拿不到才用兜底文案 */
 export function messageOf(error, fallback) {
-  return error?.response?.data?.message || fallback
+  return error?.response?.data?.message || (error instanceof BrowserKeyError ? error.message : fallback)
 }

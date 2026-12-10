@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,16 +16,13 @@ import (
 
 	dbschema "github.com/LCZcoding/StudyHarness-go/db"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"golang.org/x/net/websocket"
 )
 
 func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 	db := accountTestDB(t)
 	transport := &deepSeekTestTransport{t: t}
-	secret := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	keys, err := platform.NewDeepSeekKeys(db, secret, transport)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := platform.NewDeepSeekKeys(transport)
 	app := &platform.App{DB: db, DeepSeekKeys: keys, HistoryChars: 8000}
 	if err := initialize(context.Background(), app, true); err != nil {
 		t.Fatal(err)
@@ -71,14 +67,14 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 	aliceChat, bobChat := newConversation(alice), newConversation(bob)
 	call("GET", "/api/settings/ai", "", nil, 401)
 	call("POST", "/api/ai/chat/stream", aliceChat, alice, 428)
-	call("PUT", "/api/settings/ai/key", `{"key":"test-alice-key","storageMode":"remembered"}`, alice, 204)
-	call("PUT", "/api/settings/ai/key", `{"key":"invalid-key","storageMode":"remembered"}`, alice, 422)
+	call("PUT", "/api/settings/ai/key", `{"key":"test-alice-key"}`, alice, 204)
+	call("PUT", "/api/settings/ai/key", `{"key":"invalid-key"}`, alice, 422)
 	configuration := call("GET", "/api/settings/ai", "", alice, 200).Body.String()
-	if !strings.Contains(configuration, `"storageMode":"remembered"`) || strings.Contains(configuration, "test-alice-key") {
+	if !strings.Contains(configuration, `"storageMode":"session"`) || strings.Contains(configuration, "test-alice-key") {
 		t.Fatal("account settings must expose status only")
 	}
 	call("POST", "/api/ai/chat/stream", bobChat, bob, 428)
-	call("PUT", "/api/settings/ai/key", `{"key":"test-bob-key","storageMode":"remembered"}`, bob, 204)
+	call("PUT", "/api/settings/ai/key", `{"key":"test-bob-key"}`, bob, 204)
 	call("POST", "/api/ai/chat/stream", aliceChat, bob, 403)
 	for _, test := range []struct {
 		cookie     *http.Cookie
@@ -92,10 +88,9 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 			t.Fatalf("unexpected stream %s", response.Body)
 		}
 	}
-	var cleartext bool
-	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM t_user_deepseek_key
-		WHERE ciphertext IN (convert_to('test-alice-key','UTF8'), convert_to('test-bob-key','UTF8')))`).Scan(&cleartext); err != nil || cleartext {
-		t.Fatalf("saved API Keys must be encrypted, query error %v", err)
+	var keyTableExists bool
+	if err := db.QueryRow(`SELECT to_regclass('t_user_deepseek_key') IS NOT NULL`).Scan(&keyTableExists); err != nil || keyTableExists {
+		t.Fatalf("startup must not create a Key table, query error %v", err)
 	}
 	call("DELETE", "/api/settings/ai/key", "", alice, 204)
 	call("POST", "/api/ai/chat/stream", aliceChat, alice, 428)
@@ -107,19 +102,21 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 	call("GET", "/api/auth/session", "", alice, 401)
 }
 
-func TestDeepSeekStorageModesWithPostgres(t *testing.T) {
+func TestDeepSeekSessionDoesNotUseLegacyTableWithPostgres(t *testing.T) {
 	db := accountTestDB(t)
-	secret := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	makeApp := func() *platform.App {
-		t.Helper()
-		keys, err := platform.NewDeepSeekKeys(db, secret, &deepSeekTestTransport{t: t})
-		if err != nil {
-			t.Fatal(err)
-		}
+		keys := platform.NewDeepSeekKeys(&deepSeekTestTransport{t: t})
 		return &platform.App{DB: db, DeepSeekKeys: keys, HistoryChars: 8000}
 	}
 	app := makeApp()
 	if err := initialize(context.Background(), app, true); err != nil {
+		t.Fatal(err)
+	}
+	legacySchema, err := os.ReadFile("../../db/account-schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(string(legacySchema)); err != nil {
 		t.Fatal(err)
 	}
 	router := newRouter(app, t.TempDir(), t.TempDir(), "")
@@ -147,7 +144,7 @@ func TestDeepSeekStorageModesWithPostgres(t *testing.T) {
 		body := fmt.Sprintf(`{"username":%q,"password":"local-test-123"}`, username)
 		return call("POST", "/api/auth/"+action, body, nil, status).Result().Cookies()[0]
 	}
-	assertMode := func(cookie *http.Cookie, mode platform.KeyStorageMode, remembered bool) {
+	assertMode := func(cookie *http.Cookie, mode platform.KeyStorageMode) {
 		t.Helper()
 		res := call("GET", settings, "", cookie, 200)
 		var got struct {
@@ -155,7 +152,7 @@ func TestDeepSeekStorageModesWithPostgres(t *testing.T) {
 			Configured bool
 		}
 		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil ||
-			got.StorageMode != mode || got.HasRememberedKey != remembered || got.Configured != (mode != "") {
+			got.StorageMode != mode || got.Configured != (mode != "") {
 			t.Fatalf("unexpected settings for mode %q: %s", mode, res.Body)
 		}
 	}
@@ -168,7 +165,10 @@ func TestDeepSeekStorageModesWithPostgres(t *testing.T) {
 	}
 	alice := auth("register", "test-alice", 201)
 	otherAlice := auth("login", "test-alice", 200)
-	bob := auth("register", "test-bob", 201)
+	if _, err := db.Exec(`INSERT INTO t_user_deepseek_key (user_id, ciphertext)
+		SELECT id, decode('DEADBEEF', 'hex') FROM t_user WHERE username='test-alice'`); err != nil {
+		t.Fatal(err)
+	}
 	conversation := call("POST", "/api/conversations", `{"mode":"FREE_CHAT"}`, alice, 201)
 	var info struct{ ConversationID string }
 	if err := json.Unmarshal(conversation.Body.Bytes(), &info); err != nil || info.ConversationID == "" {
@@ -194,47 +194,157 @@ func TestDeepSeekStorageModesWithPostgres(t *testing.T) {
 	}
 
 	call("PUT", settingKey, `{"key":"test-alice-key"}`, alice, 204)
-	countRemembered(0)
-	assertMode(alice, platform.KeySession, false)
-	assertMode(otherAlice, "", false)
+	countRemembered(1)
+	assertMode(alice, platform.KeySession)
+	assertMode(otherAlice, "")
 	call("POST", "/api/ai/chat/stream", chat, otherAlice, 428)
 	assertChat(alice, "来自账号甲")
 	summary := call("POST", "/api/knowledge-items", `{"title":"队列笔记","content":"# 排队\n队列中的任务依次执行。"}`, alice, 201)
 	if !strings.Contains(summary.Body.String(), `"summary":"来自账号甲"`) {
 		t.Fatal("the non-streaming summary did not use the active session Key")
 	}
-	call("PUT", settingKey, `{"key":"invalid-key","storageMode":"remembered"}`, alice, 422)
-	assertMode(alice, platform.KeySession, false)
+	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"remembered"}`, alice, 400)
+	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"browser"}`, alice, 400)
+	call("PUT", settingKey, `{"key":"invalid-key"}`, alice, 422)
+	assertMode(alice, platform.KeySession)
 	assertChat(alice, "来自账号甲")
 	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"session"}`, otherAlice, 204)
 	assertChat(otherAlice, "来自账号乙")
 	call("DELETE", settingKey, "", alice, 204)
-	assertMode(alice, "", false)
+	assertMode(alice, "")
 	assertChat(otherAlice, "来自账号乙")
 	call("POST", "/api/auth/logout", "", otherAlice, 204)
 	call("GET", settings, "", otherAlice, 401)
 	otherAlice = auth("login", "test-alice", 200)
-	assertMode(otherAlice, "", false)
-
-	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"remembered"}`, alice, 204)
-	countRemembered(1)
-	assertMode(otherAlice, platform.KeyRemembered, true)
-	call("PUT", settingKey, `{"key":"test-alice-key"}`, otherAlice, 409)
-	call("PUT", settingKey, `{"key":"invalid-key","storageMode":"session","forgetRemembered":true}`, otherAlice, 422)
-	countRemembered(1)
-	assertChat(alice, "来自账号乙")
-	call("PUT", settingKey, `{"key":"test-alice-key","storageMode":"session","forgetRemembered":true}`, otherAlice, 204)
-	countRemembered(0)
-	assertMode(alice, "", false)
+	assertMode(otherAlice, "")
+	call("PUT", settingKey, `{"key":"test-alice-key"}`, otherAlice, 204)
 	assertChat(otherAlice, "来自账号甲")
 
-	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"remembered"}`, bob, 204)
 	restarted := makeApp()
 	router = newRouter(restarted, t.TempDir(), t.TempDir(), "")
 	call("GET", settings, "", otherAlice, 401)
-	assertMode(auth("login", "test-alice", 200), "", false)
-	assertMode(auth("login", "test-bob", 200), platform.KeyRemembered, true)
+	assertMode(auth("login", "test-alice", 200), "")
 	countRemembered(1)
+	var ciphertext string
+	if err := db.QueryRow(`SELECT encode(ciphertext,'hex') FROM t_user_deepseek_key`).Scan(&ciphertext); err != nil || ciphertext != "deadbeef" {
+		t.Fatalf("legacy data was modified, error %v", err)
+	}
+}
+
+func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
+	db := accountTestDB(t)
+	app := &platform.App{DB: db, DeepSeekKeys: platform.NewDeepSeekKeys(&deepSeekTestTransport{t: t}), HistoryChars: 8000}
+	if err := initialize(context.Background(), app, true); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(newRouter(app, t.TempDir(), t.TempDir(), ""))
+	t.Cleanup(server.Close)
+	client := server.Client()
+	call := func(method, path, body string, cookie *http.Cookie, relay string, want int) ([]byte, []*http.Cookie) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, method, server.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if relay != "" {
+			req.Header.Set("X-Study-Browser-Model", relay)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		payload, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("%s %s: status %d, want %d, response %s, error %v", method, path, res.StatusCode, want, payload, err)
+		}
+		return payload, res.Cookies()
+	}
+	credentials := `{"username":"browser-account","password":"local-test-123"}`
+	_, registered := call("POST", "/api/auth/register", credentials, nil, "", 201)
+	_, secondSession := call("POST", "/api/auth/login", credentials, nil, "", 200)
+	cookie := registered[0]
+	body, _ := call("POST", "/api/conversations", `{"mode":"FREE_CHAT"}`, cookie, "", 201)
+	var conversation struct{ ConversationID string }
+	if err := json.Unmarshal(body, &conversation); err != nil || conversation.ConversationID == "" {
+		t.Fatal("missing conversation ID")
+	}
+	connect := func(origin string) (*websocket.Conn, error) {
+		t.Helper()
+		config, err := websocket.NewConfig("wss"+strings.TrimPrefix(server.URL, "https")+"/api/ai/browser-model", origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.TlsConfig = client.Transport.(*http.Transport).TLSClientConfig
+		config.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return config.DialContext(ctx)
+	}
+	if socket, err := connect("https://other.test"); err == nil {
+		socket.Close()
+		t.Fatal("cross-origin browser model connection accepted")
+	}
+	for _, stream := range []bool{false, true} {
+		socket, err := connect(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { socket.Close() })
+		_ = socket.SetDeadline(time.Now().Add(5 * time.Second))
+		var session struct{ ID string }
+		if err := websocket.JSON.Receive(socket, &session); err != nil || session.ID == "" {
+			t.Fatalf("missing relay ID: %v", err)
+		}
+		chat := fmt.Sprintf(`{"conversationId":%q,"message":"浏览器模型"}`, conversation.ConversationID)
+		call("POST", "/api/ai/chat/stream", chat, secondSession[0], session.ID, 502)
+		mockResult := make(chan error, 1)
+		go func() {
+			var command struct {
+				Body json.RawMessage
+			}
+			if err := websocket.JSON.Receive(socket, &command); err != nil {
+				mockResult <- err
+				return
+			}
+			if !strings.Contains(string(command.Body), `"model":"deepseek-flash"`) ||
+				!strings.Contains(string(command.Body), fmt.Sprintf(`"stream":%t`, stream)) {
+				mockResult <- fmt.Errorf("unexpected upstream request: %s", command.Body)
+				return
+			}
+			response := `{"choices":[{"message":{"role":"assistant","content":"浏览器直连"}}]}`
+			if stream {
+				response = "data: {\"choices\":[{\"delta\":{\"content\":\"浏览器直连\"}}]}\n\ndata: [DONE]\n\n"
+			}
+			if err := websocket.JSON.Send(socket, map[string]int{"status": 200}); err != nil {
+				mockResult <- err
+				return
+			}
+			if err := websocket.Message.Send(socket, []byte(response)); err != nil {
+				mockResult <- err
+				return
+			}
+			mockResult <- websocket.Message.Send(socket, []byte{})
+		}()
+		path, input, status := "/api/knowledge-items", `{"title":"浏览器笔记","content":"浏览器模型生成摘要。"}`, 201
+		if stream {
+			path, input, status = "/api/ai/chat/stream", chat, 200
+		}
+		result, _ := call("POST", path, input, cookie, session.ID, status)
+		if err := <-mockResult; err != nil || !strings.Contains(string(result), "浏览器直连") {
+			t.Fatalf("browser model result: %s, error %v", result, err)
+		}
+		call("POST", "/api/ai/chat/stream", chat, cookie, session.ID, 502)
+	}
+	configuration, _ := call("GET", "/api/settings/ai", "", cookie, "", 200)
+	if !strings.Contains(string(configuration), `"configured":false`) {
+		t.Fatalf("browser requests must not save server Key: %s", configuration)
+	}
 }
 
 type deepSeekTestTransport struct{ t *testing.T }

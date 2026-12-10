@@ -8,7 +8,7 @@ import (
 
 func (h handlers) aiSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	userID, ok := h.app.User(w, r)
+	userID, ok := h.settingsUser(w, r)
 	if !ok {
 		return
 	}
@@ -35,7 +35,7 @@ func (h handlers) aiSettings(w http.ResponseWriter, r *http.Request) {
 
 func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	userID, ok := h.app.User(w, r)
+	userID, ok := h.settingsUser(w, r)
 	if !ok {
 		return
 	}
@@ -48,15 +48,14 @@ func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Key              string                  `json:"key"`
-		StorageMode      platform.KeyStorageMode `json:"storageMode"`
-		ForgetRemembered bool                    `json:"forgetRemembered"`
+		Key         string                  `json:"key"`
+		StorageMode platform.KeyStorageMode `json:"storageMode"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if !platform.Decode(w, r, &input) {
 		return
 	}
-	if err := h.app.SaveDeepSeekKey(r.Context(), userID, input.Key, input.StorageMode, input.ForgetRemembered); err != nil {
+	if err := h.app.SaveDeepSeekKey(r.Context(), userID, input.Key, input.StorageMode); err != nil {
 		writeKeyError(w, err)
 		return
 	}
@@ -65,7 +64,7 @@ func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 
 func (h handlers) removeDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	userID, ok := h.app.User(w, r)
+	userID, ok := h.settingsUser(w, r)
 	if !ok {
 		return
 	}
@@ -76,6 +75,19 @@ func (h handlers) removeDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// 同一浏览器的标签页共享 Cookie。账号变化后，旧标签页必须重新读取实际登录状态。
+func (h handlers) settingsUser(w http.ResponseWriter, r *http.Request) (string, bool) {
+	userID, ok := h.app.User(w, r)
+	if !ok {
+		return "", false
+	}
+	if expected := r.Header.Get("X-Study-Settings-Account"); expected != "" && expected != userID {
+		platform.Error(w, http.StatusConflict, "登录账号已变化，请刷新页面后再操作")
+		return "", false
+	}
+	return userID, true
 }
 
 func writeKeyError(w http.ResponseWriter, err error) {

@@ -17,8 +17,6 @@ StudyHarness 是一个以引导式对话和费曼自测为主的学习工具。�
 docker run --name studyharness-db -d -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=local-dev -e POSTGRES_DB=ai_agent_study postgres:16
 
 $env:DATABASE_URL = 'postgres://postgres:local-dev@127.0.0.1:5432/ai_agent_study?sslmode=disable'
-$env:STUDY_DEEPSEEK_KEY_ENCRYPTION_KEY = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-
 go run ./cmd/studyharness
 ```
 
@@ -38,19 +36,20 @@ npm run dev
 
 ## 沿用 Java 版数据
 
-Go 版沿用原 PostgreSQL 表、ID 和 BCrypt 密码散列。切换前备份数据库。空库会用 V4 全量结构初始化，启动时会给 V2/V3 库补齐 V4 结构，并为已有章节回填文档 ID。若库仍是 V1，先执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migration-v2.sql`。数据库由管理员维护时，按版本执行 V2、V3、V4 迁移，再执行 `db/account-schema.sql` 安装账号密钥表。
+Go 版沿用原 PostgreSQL 表、ID 和 BCrypt 密码散列。切换前备份数据库。空库会用 V4 全量结构初始化，启动时会给 V2/V3 库补齐 V4 结构，并为已有章节回填文档 ID。若库仍是 V1，先执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migration-v2.sql`。数据库由管理员维护时，按现有版本执行 V2、V3、V4 业务迁移。已执行过 `db/account-schema.sql` 的环境可以保留旧表。新版停用该表，旧账号密文需要用户重新填写 Key 才能继续使用。
 
 切换后需要重新登录。正式对话的历史和笔记从 PostgreSQL 读取。旧版独立对话接口以 JSON 保存新的本地记忆，Java 的 Kryo 缓存文件需单独转换。
 
 ## 配置
 
-- `DATABASE_URL` 为必填的 PostgreSQL 连接串。若已执行 V4 业务结构和账号密钥表的建表脚本，设 `STUDY_INIT_DB=false` 可跳过启动初始化。
-- `STUDY_DEEPSEEK_BYOK` 默认开启，用户的模型请求使用自己的 Key 和 `deepseek-flash`。默认的「仅本次会话使用」保存在当前登录会话的服务端内存里，刷新后可用。登出、会话闲置过期、主动清除或服务重启后需要重新填写。明确选择「记住 Key」才按账号加密写入 PostgreSQL，旧版已保存的密文也按「已记住」处理。
-- `STUDY_DEEPSEEK_KEY_ENCRYPTION_KEY` 在自带 Key 模式下必填，为 Base64 编码的 32 字节服务器密钥。部署后持续沿用同一个值，以便后续启动可以解密已记住的 Key。
+- `DATABASE_URL` 为必填的 PostgreSQL 连接串。若数据库已有 V4 业务结构，设 `STUDY_INIT_DB=false` 可跳过启动初始化。
+- `STUDY_DEEPSEEK_BYOK` 默认开启，用户的模型请求使用自己的 Key 和 `deepseek-flash`。默认的「仅本次会话使用」保存在当前登录会话的服务端内存里，刷新后可用。登出、会话闲置过期、主动清除或服务重启后需要重新填写。
+- 「在此浏览器保存 30 天」按本站和账号保存在浏览器 `localStorage`，从保存时起算，使用时检查过期并清理。用户也可在设置中清除。浏览器直接向 DeepSeek 发送 Key。StudyHarness 通过同源 WebSocket 传递学习功能所需的模型请求体和结果，PostgreSQL 不保存用户 Key。此方式需要浏览器能访问 `https://api.deepseek.com`。旧版独立对话和 LiManus 接口继续使用会话 Key。
 - 本地可以设 `STUDY_DEEPSEEK_BYOK=false` 沿用部署方配置。`DASHSCOPE_API_KEY` 使用百炼，`DEEPSEEK_API_KEY` 使用 DeepSeek，也可通过 `AI_BASE_URL`、`AI_API_KEY`、`AI_CHAT_MODEL` 接入其他 OpenAI 兼容服务。旧联网工具可选配 `TAVILY_API_KEY`。
 - `STUDY_PGVECTOR_ENABLED` 默认关闭，资料仍可导入、阅读和测验。显式启用时需要 pgvector 和部署方的向量服务。用 `AI_EMBEDDING_BASE_URL`、`AI_EMBEDDING_API_KEY`、`AI_EMBEDDING_MODEL` 配置，已有索引需沿用原嵌入模型。
 - `STUDY_ADDR` 默认 `:8123`，可用 `PORT` 覆盖默认端口。独立部署前端时用 `STUDY_CORS_ORIGINS` 配置允许的来源，以逗号分隔。端到端 HTTPS 部署可设 `STUDY_SECURE_COOKIES=true`。
-- 由反向代理终止 HTTPS 时，将 `STUDY_HTTPS_PROXY_IP` 设为代理连接 Go 时的源 IP。同机 Nginx 可以使用 `127.0.0.1`，并将 `STUDY_ADDR` 设为 `127.0.0.1:8123`、启用 `STUDY_SECURE_COOKIES=true`。在 Nginx 中用 `proxy_set_header X-Forwarded-Proto $scheme;` 覆盖来访的协议头。凭据提交路径是 `PUT /api/settings/ai/key`，反代和监控均应跳过记录这条请求的正文。
+- 由反向代理终止 HTTPS 时，将 `STUDY_HTTPS_PROXY_IP` 设为代理连接 Go 时的源 IP。同机 Nginx 可以使用 `127.0.0.1`，并将 `STUDY_ADDR` 设为 `127.0.0.1:8123`、启用 `STUDY_SECURE_COOKIES=true`。在 Nginx 中用 `proxy_set_header X-Forwarded-Proto $scheme;` 覆盖来访的协议头。临时凭据提交路径是 `PUT /api/settings/ai/key`，反代和监控均应跳过记录这条请求的正文。
+- 前端与 `/api/ai/browser-model` 使用同一个 HTTPS 域名。反向代理在这条路径保留前端 `Host`，用 HTTP/1.1 转发 WebSocket `Upgrade` 和 `Connection`，读取超时至少 315 秒。配置了 CSP 时，允许 `connect-src` 访问官方 DeepSeek HTTPS 地址和本站的 `wss://` 地址。
 - `STUDY_HISTORY_CHARS` 默认 `8000`。旧版独立对话和 LiManus 的工作目录可用 `STUDY_DATA_DIR` 调整，默认 `data`。
 
 ### 图片 MCP 与 LiManus

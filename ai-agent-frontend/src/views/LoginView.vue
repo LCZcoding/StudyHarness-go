@@ -102,15 +102,11 @@ async function submit() {
   }
   loading.value = true
   try {
-    if (isRegister.value) {
-      // 注册接口成功即写入 session，不需要再调一次登录
-      await register(username.value, password.value)
-    } else {
-      await login(username.value, password.value)
-    }
-    // 登录态在服务端 session 里，前端不需要存 token
-    // 传入 username 只是为了让首页顶栏能显示"我是谁"，不参与鉴权
-    setAuth(username.value)
+    // 注册成功也会建立会话。使用服务端确认的账号 ID 区分本机保存的模型 Key。
+    const session = isRegister.value
+      ? await register(username.value, password.value)
+      : await login(username.value, password.value)
+    setAuth({ ...session, username: session.username || username.value })
     // 原来写死 router.push('/')；改成回到"被打断前想去的地方"，没有就回首页
     router.push(safeRedirect(route.query.redirect))
   } catch (e) {

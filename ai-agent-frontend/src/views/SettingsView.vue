@@ -30,7 +30,12 @@
           required
           aria-describedby="deepseek-key-help"
         />
-        <p id="deepseek-key-help" class="help">你的 Key 会发送给 StudyHarness 后端，用于代你调用 DeepSeek。费用计入你的 DeepSeek 账户。</p>
+        <p id="deepseek-key-help" class="help">
+          {{ storageMode === 'session'
+            ? '你的 Key 会发送给 StudyHarness 后端，用于代你调用 DeepSeek。费用计入你的 DeepSeek 账户。'
+            : 'Key 保存在当前浏览器，只发给 DeepSeek。费用计入你的 DeepSeek 账户。' }}
+        </p>
+        <p v-if="configuration.expiresAt" class="help">本机 Key 将于 {{ new Date(configuration.expiresAt).toLocaleString() }} 过期。</p>
         <p v-if="!securePage" class="error" role="status">请通过 HTTPS 打开本页后再填写 Key。</p>
         <fieldset class="storage" :disabled="busy || !securePage">
           <legend>保存方式</legend>
@@ -41,15 +46,15 @@
             </span>
           </label>
           <label class="option">
-            <input v-model="storageMode" type="radio" name="key-storage" value="remembered" />
-            <span>记住 Key
-              <small>按账号加密保存，下次登录可继续用。可在本页清除账号保存的 Key。</small>
+            <input v-model="storageMode" type="radio" name="key-storage" value="browser" />
+            <span>在此浏览器保存 30 天
+              <small>同一浏览器内用此账号登录可继续使用。可在本页或清除本站数据时移除。公用设备建议选仅本次会话。</small>
             </span>
           </label>
         </fieldset>
         <label v-if="requiresForget" class="option confirmation">
           <input v-model="confirmForget" type="checkbox" :disabled="busy || !securePage" required />
-          <span>确认移除长期保存的副本。新 Key 验证成功后才会移除。</span>
+          <span>确认移除当前浏览器保存的 Key。新 Key 验证成功后才会移除。</span>
         </label>
         <div class="actions">
           <button class="primary" type="submit" :disabled="busy || !securePage || !draft.trim() || (requiresForget && !confirmForget)">
@@ -60,7 +65,7 @@
           </button>
         </div>
         <div v-if="confirmRemove" class="confirmation">
-          <p v-if="configuration.storageMode === 'remembered'">清除账号记住的 Key 后，其他会话也无法再使用这份副本。</p>
+          <p v-if="configuration.storageMode === 'browser'">清除当前浏览器为此账号保存的 Key。</p>
           <p v-else>清除当前会话的临时 Key。</p>
           <div class="actions">
             <button type="button" :disabled="busy" @click="confirmRemove = false">取消</button>
@@ -72,13 +77,13 @@
       </form>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-      <button v-if="!loading && !configuration && error" type="button" @click="load">重新加载</button>
+      <button v-if="!loading && !configuration && error" type="button" @click="load()">重新加载</button>
     </section>
   </main>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAISettings, removeDeepSeekKey, saveDeepSeekKey } from '../api/aiSettings.js'
 import { messageOf, redirectOn401 } from '../utils/apiError.js'
@@ -96,24 +101,27 @@ const error = ref('')
 const notice = ref('')
 const busy = computed(() => !!pending.value)
 const securePage = typeof window !== 'undefined' && window.location.protocol === 'https:'
-const requiresForget = computed(() => storageMode.value === 'session' && configuration.value?.hasRememberedKey)
+const requiresForget = computed(() => storageMode.value === 'session' && configuration.value?.storageMode === 'browser')
 const statusText = computed(() => {
   switch (configuration.value?.storageMode) {
     case 'session': return '仅本次会话'
-    case 'remembered': return '已记住'
+    case 'browser': return '已保存在此浏览器'
     default: return '未配置'
   }
 })
 
 watch(storageMode, () => { confirmForget.value = false })
 
-async function load() {
-  loading.value = true
-  error.value = ''
+async function load(quiet = false) {
+  if (!quiet) {
+    loading.value = true
+    error.value = ''
+  }
   try {
     configuration.value = await getAISettings()
+    if (!quiet) storageMode.value = configuration.value.storageMode || 'session'
   } catch (e) {
-    if (!redirectOn401(e, router, route)) error.value = messageOf(e, '无法读取模型配置')
+    if (!quiet && !redirectOn401(e, router, route)) error.value = messageOf(e, '无法读取模型配置')
   } finally {
     loading.value = false
   }
@@ -126,20 +134,14 @@ async function save() {
   pending.value = 'save'
   try {
     const mode = storageMode.value
-    await saveDeepSeekKey(draft.value.trim(), mode, requiresForget.value && confirmForget.value)
+    await saveDeepSeekKey(draft.value.trim(), mode)
     draft.value = ''
     confirmRemove.value = false
     confirmForget.value = false
-    configuration.value.configured = true
-    configuration.value.storageMode = mode
-    configuration.value.hasRememberedKey = mode === 'remembered'
-    notice.value = mode === 'remembered' ? '已验证并记住 DeepSeek Key' : '已验证，本次会话可使用 DeepSeek Key'
+    await load()
+    notice.value = mode === 'browser' ? '已验证，Key 已在此浏览器保存 30 天' : '已验证，本次会话可使用 DeepSeek Key'
   } catch (e) {
     if (!redirectOn401(e, router, route)) {
-      if (e.response?.status === 409) {
-        confirmForget.value = false
-        await load()
-      }
       error.value = messageOf(e, '保存失败，请稍后重试')
     }
   } finally {
@@ -153,7 +155,7 @@ async function remove() {
   notice.value = ''
   pending.value = 'remove'
   try {
-    await removeDeepSeekKey()
+    await removeDeepSeekKey(configuration.value.storageMode)
     draft.value = ''
     confirmRemove.value = false
     configuration.value = null
@@ -166,7 +168,23 @@ async function remove() {
   }
 }
 
-onMounted(load)
+function refreshLocalStatus() {
+  if (!busy.value && !loading.value) void load(true)
+}
+
+function storageChanged(event) {
+  if (event.key === null || event.key.startsWith('studyharness.deepseek-key.')) refreshLocalStatus()
+}
+
+onMounted(() => {
+  void load()
+  window.addEventListener('storage', storageChanged)
+  window.addEventListener('focus', refreshLocalStatus)
+})
+onUnmounted(() => {
+  window.removeEventListener('storage', storageChanged)
+  window.removeEventListener('focus', refreshLocalStatus)
+})
 </script>
 
 <style scoped>

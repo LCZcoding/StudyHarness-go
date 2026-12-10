@@ -33,6 +33,7 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 	platform.GET(settings, "", h.aiSettings)
 	settings.PUT("/key", platform.HTTP(h.saveDeepSeekKey))
 	settings.DELETE("/key", platform.HTTP(h.removeDeepSeekKey))
+	api.GET("/ai/browser-model", platform.HTTP(app.ServeBrowserModel))
 
 	conversations := api.Group("/conversations")
 	conversations.POST("", platform.HTTP(h.createConversation))
@@ -51,6 +52,14 @@ type credentials struct {
 	Password string `json:"password"`
 }
 
+func (h handlers) writeAccount(w http.ResponseWriter, status int, userID, username string) {
+	platform.JSON(w, status, struct {
+		ID          string `json:"userId"`
+		Username    string `json:"username"`
+		RequiresKey bool   `json:"requiresKey"`
+	}{ID: userID, Username: username, RequiresKey: h.app.DeepSeekKeys != nil})
+}
+
 func (h handlers) session(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	userID, ok := h.app.User(w, r)
@@ -66,7 +75,7 @@ func (h handlers) session(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		platform.InternalError(w, err)
 	default:
-		platform.JSON(w, http.StatusOK, map[string]string{"userId": userID, "username": username})
+		h.writeAccount(w, http.StatusOK, userID, username)
 	}
 }
 
@@ -91,7 +100,7 @@ func (h handlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.app.SignIn(w, r, userID)
-	platform.JSON(w, http.StatusOK, map[string]string{"userId": userID})
+	h.writeAccount(w, http.StatusOK, userID, input.Username)
 }
 
 func (h handlers) register(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +144,7 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.app.SignIn(w, r, userID)
-	platform.JSON(w, http.StatusCreated, map[string]string{"userId": userID})
+	h.writeAccount(w, http.StatusCreated, userID, strings.TrimSpace(input.Username))
 }
 
 func (h handlers) logout(w http.ResponseWriter, r *http.Request) {

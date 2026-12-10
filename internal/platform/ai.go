@@ -182,7 +182,9 @@ func (c *Client) chat(ctx context.Context, req Request, onText func(string) erro
 				addUsage(&result.CompletionTokens, payload.Usage.Completion)
 			}
 		}
-		httpResp.Body.Close()
+		if closeErr := httpResp.Body.Close(); err == nil {
+			err = closeErr
+		}
 		fullText.WriteString(reply.Content)
 		result.Text = fullText.String()
 		if err != nil || len(reply.ToolCalls) == 0 {
