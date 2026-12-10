@@ -1,3 +1,5 @@
+import { clearAuth } from '../stores/auth.js'
+
 /**
  * 统一处理接口错误，避免每个页面各写一遍 401 判断。
  *
@@ -7,6 +9,7 @@
  */
 export function redirectOn401(error, router, route) {
   if (error?.response?.status !== 401) return false
+  clearAuth()
   router.push({ name: 'login', query: { redirect: route.fullPath } })
   return true
 }

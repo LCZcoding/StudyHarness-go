@@ -17,11 +17,12 @@ import (
 )
 
 const sessionCookie = "JSESSIONID"
-const sessionIdle = 30 * time.Minute
+const sessionIdle = 15 * 24 * time.Hour
 
 type App struct {
 	DB            *sql.DB
 	AI            *Client
+	DeepSeekKeys  *DeepSeekKeys
 	HistoryChars  int
 	VectorEnabled bool
 	TavilyKey     string
@@ -60,9 +61,13 @@ func (a *App) SignIn(w http.ResponseWriter, r *http.Request, userID string) {
 	a.sessions[token] = session{userID: userID, expires: now.Add(sessionIdle)}
 	a.sessionMu.Unlock()
 
+	a.setSessionCookie(w, token, int(sessionIdle/time.Second))
+}
+
+func (a *App) setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/api",
-		HttpOnly: true, Secure: a.SecureCookies, SameSite: http.SameSiteLaxMode,
+		MaxAge: maxAge, HttpOnly: true, Secure: a.SecureCookies, SameSite: http.SameSiteLaxMode,
 	})
 }
 
@@ -72,27 +77,20 @@ func randBytes(size int) []byte {
 	return value
 }
 
-// SignOut 移除服务端会话，并通知浏览器清除已识别的会话 Cookie。
+// SignOut 移除服务端会话，同时清除浏览器保存的令牌，包括已经在服务器过期的令牌。
 func (a *App) SignOut(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		a.sessionMu.Lock()
+		delete(a.sessions, cookie.Value)
+		a.sessionMu.Unlock()
 	}
-	a.sessionMu.Lock()
-	_, exists := a.sessions[cookie.Value]
-	delete(a.sessions, cookie.Value)
-	a.sessionMu.Unlock()
-	if exists {
-		http.SetCookie(w, &http.Cookie{
-			Name: sessionCookie, Path: "/api", MaxAge: -1,
-			HttpOnly: true, Secure: a.SecureCookies, SameSite: http.SameSiteLaxMode,
-		})
-	}
+	a.setSessionCookie(w, "", -1)
 }
 
 // User 读取当前用户身份。会话无效时直接返回统一的 401 JSON 响应。
 func (a *App) User(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if userID := a.UserID(r); userID != "" {
+	if userID, token := a.sessionUser(r); userID != "" {
+		a.setSessionCookie(w, token, int(sessionIdle/time.Second))
 		return userID, true
 	}
 	Error(w, http.StatusUnauthorized, "未登录")
@@ -102,6 +100,11 @@ func (a *App) User(w http.ResponseWriter, r *http.Request) (string, bool) {
 // UserID 只认服务端保存的会话。命中时延长服务端闲置期限，过期时移除会话。
 // 读取、续期与登出共用互斥锁，使并发请求对同一个令牌的操作按顺序生效。
 func (a *App) UserID(r *http.Request) string {
+	userID, _ := a.sessionUser(r)
+	return userID
+}
+
+func (a *App) sessionUser(r *http.Request) (string, string) {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		now := time.Now()
 		a.sessionMu.Lock()
@@ -115,10 +118,10 @@ func (a *App) UserID(r *http.Request) string {
 		}
 		a.sessionMu.Unlock()
 		if valid {
-			return current.userID
+			return current.userID, cookie.Value
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func JSON(w http.ResponseWriter, status int, body any) {
@@ -178,7 +181,11 @@ func (a *App) Complete(ctx context.Context, userID, scene, system, prompt string
 	if system != "" {
 		messages = append([]Message{{Role: "system", Content: system}}, messages...)
 	}
-	response, err := a.AI.Complete(ctx, Request{Messages: messages})
+	client, err := a.ModelClient(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	response, err := client.Complete(ctx, Request{Messages: messages})
 	a.Record(ctx, userID, scene, start, response, err)
 	return response.Text, err
 }

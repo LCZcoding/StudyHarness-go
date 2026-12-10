@@ -40,15 +40,34 @@ func RegisterLegacy(api *gin.RouterGroup, app *platform.App, guide, dataDir, mcp
 	platform.GET(api, "/ai/manus/chat", h.manusChat)
 }
 
-func (h *legacy) historyKey(r *http.Request, kind string) (string, func()) {
-	chatID := r.URL.Query().Get("chatId")
+func (h *legacy) historyKey(chatID, kind, userID string) (string, func()) {
 	if chatID == "" {
 		return "", func() {}
 	}
-	digest := sha256.Sum256([]byte(kind + "\x00" + h.app.UserID(r) + "\x00" + chatID))
+	digest := sha256.Sum256([]byte(kind + "\x00" + userID + "\x00" + chatID))
 	lock := &h.locks[int(digest[0])%len(h.locks)]
 	lock.Lock()
 	return hex.EncodeToString(digest[:]), lock.Unlock
+}
+
+func (h *legacy) modelClient(w http.ResponseWriter, r *http.Request) (*platform.Client, string, bool) {
+	if h.app.DeepSeekKeys == nil {
+		return h.app.AI, h.app.UserID(r), true
+	}
+	userID, ok := h.app.User(w, r)
+	if !ok {
+		return nil, "", false
+	}
+	client, err := h.app.ModelClient(r.Context(), userID)
+	if err != nil {
+		if status, message, ok := platform.ModelAccessError(err); ok {
+			platform.Error(w, status, message)
+		} else {
+			platform.InternalError(w, err)
+		}
+		return nil, "", false
+	}
+	return client, userID, true
 }
 
 func (h *legacy) guideChat(w http.ResponseWriter, r *http.Request, stream bool) {
@@ -57,9 +76,13 @@ func (h *legacy) guideChat(w http.ResponseWriter, r *http.Request, stream bool) 
 		platform.Error(w, http.StatusBadRequest, "message 不能为空")
 		return
 	}
+	client, userID, ok := h.modelClient(w, r)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
-	key, unlock := h.historyKey(r, "guide")
+	key, unlock := h.historyKey(r.URL.Query().Get("chatId"), "guide", userID)
 	defer unlock()
 	request := platform.Request{Messages: h.messages(h.guide, h.loadGuide(key), prompt)}
 	if stream {
@@ -68,14 +91,20 @@ func (h *legacy) guideChat(w http.ResponseWriter, r *http.Request, stream bool) 
 	var reply platform.Response
 	var err error
 	if stream {
-		reply, err = h.app.AI.Stream(ctx, request, func(text string) error { return legacyEvent(w, text) })
+		reply, err = client.Stream(ctx, request, func(text string) error { return legacyEvent(w, text) })
 	} else {
-		reply, err = h.app.AI.Complete(ctx, request)
+		reply, err = client.Complete(ctx, request)
 	}
 	if err != nil {
 		if stream {
 			slog.Warn("legacy stream failed", "error", err)
-			_ = legacyEvent(w, "执行错误: 模型调用失败")
+			if _, message, ok := platform.ModelAccessError(err); ok {
+				_ = legacyEvent(w, message)
+			} else {
+				_ = legacyEvent(w, "执行错误: 模型调用失败")
+			}
+		} else if status, message, ok := platform.ModelAccessError(err); ok {
+			platform.Error(w, status, message)
 		} else {
 			platform.InternalError(w, err)
 		}
@@ -95,6 +124,10 @@ For complex tasks, break down the problem into steps. After using each tool, cle
 Use the terminate tool when you have finished using tools and are ready to give the final answer.`
 
 func (h *legacy) manusChat(w http.ResponseWriter, r *http.Request) {
+	client, userID, ok := h.modelClient(w, r)
+	if !ok {
+		return
+	}
 	startLegacySSE(w)
 	prompt := r.URL.Query().Get("message")
 	if strings.TrimSpace(prompt) == "" {
@@ -103,13 +136,13 @@ func (h *legacy) manusChat(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	key, unlock := h.historyKey(r, "manus")
+	key, unlock := h.historyKey(r.URL.Query().Get("chatId"), "manus", userID)
 	defer unlock()
 	prior, _ := h.agentChats.Load(key)
 	history, _ := prior.([]platform.Message)
 
 	tools := h.app.ChatTools(true)
-	if userID := h.app.UserID(r); userID != "" {
+	if userID != "" {
 		root, err := openToolRoot(h.dataDir, userID)
 		if err != nil {
 			slog.Warn("open agent workspace", "error", err)
@@ -141,10 +174,14 @@ func (h *legacy) manusChat(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
-	result, err := h.app.AI.Complete(ctx, request)
+	result, err := client.Complete(ctx, request)
 	if err != nil {
 		slog.Warn("agent execution failed", "error", err)
-		_ = legacyEvent(w, "执行错误: 模型调用失败")
+		if _, message, ok := platform.ModelAccessError(err); ok {
+			_ = legacyEvent(w, message)
+		} else {
+			_ = legacyEvent(w, "执行错误: 模型调用失败")
+		}
 		return
 	}
 	if key != "" {

@@ -17,6 +17,7 @@ func apiIndex(routes []apiRoute) map[string]any {
 	bodies := map[string]map[string]any{
 		"post /auth/login":                jsonBody("username password", "username:s password:s"),
 		"post /auth/register":             jsonBody("username password", "username:s password:s"),
+		"put /settings/ai/key":            jsonBody("key", "key:s"),
 		"post /conversations":             jsonBody("mode", "mode:s"),
 		"post /ai/chat/stream":            jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
 		"put /notes/{messageId}":          jsonBody("content", "content:s"),
@@ -131,6 +132,10 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"post", "/auth/register", "注册并登录", "201", true, false},
 		{"post", "/auth/login", "登录", "200", true, false},
 		{"post", "/auth/logout", "退出登录", "204", true, false},
+		{"get", "/auth/session", "恢复当前登录会话", "200", false, false},
+		{"get", "/settings/ai", "查询账号模型配置状态", "200", false, false},
+		{"put", "/settings/ai/key", "验证并保存 DeepSeek API Key", "204", false, false},
+		{"delete", "/settings/ai/key", "清除 DeepSeek API Key", "204", false, false},
 		{"post", "/conversations", "新建会话", "201", false, false},
 		{"get", "/conversations", "查询会话列表", "200", false, false},
 		{"get", "/conversations/{conversationId}/messages", "查询会话消息", "200", false, false},

@@ -16,6 +16,7 @@
       :to="item.to"
       :class="['rail-item', { active: isActive(item.to) }]"
       :title="item.label"
+      :aria-label="item.label"
     >
       <!-- 图标用内联 SVG：不引入图标库，避免多一个依赖 -->
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
@@ -62,6 +63,11 @@ const items = [
     to: '/progress',
     label: '进度',
     path: '<path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/>'
+  },
+  {
+    to: '/settings',
+    label: '设置',
+    path: '<path d="M4 7h16M4 17h16M9 4v6m6 4v6"/>'
   }
 ]
 

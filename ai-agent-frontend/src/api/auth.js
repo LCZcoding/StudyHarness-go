@@ -1,4 +1,4 @@
-import request from './request'
+import request from './request.js'
 
 /**
  * 登录
@@ -25,3 +25,5 @@ export const register = (username, password) =>
  * 幂等：未登录调用同样返回 204，不会报错
  */
 export const logout = () => request.post('/auth/logout')
+
+export const getSession = () => request.get('/auth/session')

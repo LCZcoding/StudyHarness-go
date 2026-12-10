@@ -27,6 +27,12 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 	auth.POST("/login", platform.HTTP(h.login))
 	auth.POST("/register", platform.HTTP(h.register))
 	auth.POST("/logout", platform.HTTP(h.logout))
+	platform.GET(auth, "/session", h.session)
+
+	settings := api.Group("/settings/ai")
+	platform.GET(settings, "", h.aiSettings)
+	settings.PUT("/key", platform.HTTP(h.saveDeepSeekKey))
+	settings.DELETE("/key", platform.HTTP(h.removeDeepSeekKey))
 
 	conversations := api.Group("/conversations")
 	conversations.POST("", platform.HTTP(h.createConversation))
@@ -43,6 +49,25 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+func (h handlers) session(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	userID, ok := h.app.User(w, r)
+	if !ok {
+		return
+	}
+	var username string
+	err := h.app.DB.QueryRowContext(r.Context(), `SELECT username FROM t_user WHERE id=$1`, userID).Scan(&username)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		h.app.SignOut(w, r)
+		platform.Error(w, http.StatusUnauthorized, "未登录")
+	case err != nil:
+		platform.InternalError(w, err)
+	default:
+		platform.JSON(w, http.StatusOK, map[string]string{"userId": userID, "username": username})
+	}
 }
 
 func (h handlers) login(w http.ResponseWriter, r *http.Request) {

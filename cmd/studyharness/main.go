@@ -39,7 +39,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	vector, err := envBool("STUDY_PGVECTOR_ENABLED", true)
+	vector, err := envBool("STUDY_PGVECTOR_ENABLED", false)
+	if err != nil {
+		return err
+	}
+	byok, err := envBool("STUDY_DEEPSEEK_BYOK", true)
 	if err != nil {
 		return err
 	}
@@ -64,6 +68,12 @@ func run() error {
 	app := &platform.App{
 		DB: database, AI: configureAI(), TavilyKey: os.Getenv("TAVILY_API_KEY"),
 		HistoryChars: historyChars, VectorEnabled: vector, SecureCookies: secureCookies,
+	}
+	if byok {
+		app.DeepSeekKeys, err = platform.NewDeepSeekKeys(database, os.Getenv("STUDY_DEEPSEEK_KEY_ENCRYPTION_KEY"), nil)
+		if err != nil {
+			return err
+		}
 	}
 	if err := initialize(ctx, app, initDB); err != nil {
 		return err
@@ -101,7 +111,7 @@ func configureAI() *platform.Client {
 	dashScopeKey := os.Getenv("DASHSCOPE_API_KEY")
 	chatURL, chatKey, chatModel := dashScopeURL, dashScopeKey, "qwen-plus"
 	if key := os.Getenv("DEEPSEEK_API_KEY"); key != "" {
-		chatURL, chatKey, chatModel = "https://api.deepseek.com/v1", key, "deepseek-chat"
+		chatURL, chatKey, chatModel = "https://api.deepseek.com/v1", key, "deepseek-flash"
 	}
 	chatURL = env("AI_BASE_URL", chatURL)
 	chatKey = env("AI_API_KEY", chatKey)
@@ -124,9 +134,28 @@ func initialize(ctx context.Context, app *platform.App, initDB bool) error {
 		return fmt.Errorf("connect PostgreSQL: %w", err)
 	}
 	if initDB {
-		// 内置 schema 用于初始化空库。已有数据的库要先按版本执行独立迁移脚本。
+		// 全量 schema 用于空库。旧库的列和约束由对应版本迁移脚本升级。
 		if _, err := app.DB.ExecContext(startup, dbschema.Schema); err != nil {
 			return fmt.Errorf("initialize database schema: %w", err)
+		}
+		var needsV4 bool
+		err := app.DB.QueryRowContext(startup, `SELECT NOT EXISTS (
+			SELECT 1 FROM pg_attribute WHERE attrelid='t_knowledge_item'::regclass
+			  AND attname='document_id' AND NOT attisdropped
+		)`).Scan(&needsV4)
+		if err != nil {
+			return fmt.Errorf("check study document schema: %w", err)
+		}
+		if needsV4 {
+			if _, err := app.DB.ExecContext(startup, dbschema.MigrationV3); err != nil {
+				return fmt.Errorf("migrate study schema to V3: %w", err)
+			}
+			if _, err := app.DB.ExecContext(startup, dbschema.MigrationV4); err != nil {
+				return fmt.Errorf("migrate study schema to V4: %w", err)
+			}
+		}
+		if _, err := app.DB.ExecContext(startup, dbschema.AccountSchema); err != nil {
+			return fmt.Errorf("initialize account schema: %w", err)
 		}
 	}
 	if initDB && app.VectorEnabled {

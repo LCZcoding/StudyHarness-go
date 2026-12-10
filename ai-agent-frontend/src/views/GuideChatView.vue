@@ -50,9 +50,13 @@
       @sent="onSent"
     >
       <template #composer-extra>
+        <RouterLink v-if="aiSettings?.requiresKey && !aiSettings.configured" :to="{ name: 'settings' }" class="key-link">
+          配置 Key
+        </RouterLink>
         <!-- 本轮开关：关 = 纯模型回答；开 = 检索本人资料 / 允许联网搜索与抓取。
              查时间不受开关控制，任何一轮都可用。收进输入框右侧、只留图标，说明靠悬停浮出 -->
         <button
+          v-if="aiSettings?.vectorEnabled"
           type="button"
           class="tool-btn"
           :class="{ on: useRag }"
@@ -137,10 +141,11 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ChatRoom from '../components/ChatRoom.vue'
+import { getAISettings } from '../api/aiSettings.js'
 import { createConversation, listConversations, listMessages } from '../api/conversation.js'
 import { createItem, listDocuments } from '../api/knowledge.js'
 import { generate as generateQuiz } from '../api/quiz.js'
-import { messageOf } from '../utils/apiError.js'
+import { messageOf, redirectOn401 } from '../utils/apiError.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -149,6 +154,7 @@ const router = useRouter()
 const chatId = ref('')
 // 本轮检索 / 工具开关：默认都关，由用户显式打开，服务端不做「猜」的智能判断
 const useRag = ref(false)
+const aiSettings = ref(null)
 const useTools = ref(false)
 // 生成笔记开关：与上面两个不同，它只作用于「下一条消息」，发送后立即复位（spec FR-01）
 const asNote = ref(false)
@@ -162,11 +168,7 @@ const listError = ref('')
 // 401 统一处理：会话相关接口都要登录，被踢回登录页
 // 带上 redirect：否则服务端 session 过期时，用户登录完会掉回首页，得自己再点一次进来
 function toLoginIfUnauthorized(e) {
-  if (e.response?.status === 401) {
-    router.push({ name: 'login', query: { redirect: route.fullPath } })
-    return true
-  }
-  return false
+  return redirectOn401(e, router, route)
 }
 
 async function loadConversations() {
@@ -322,6 +324,7 @@ onBeforeUnmount(() => {
 })
 
 onMounted(async () => {
+  getAISettings().then((data) => { aiSettings.value = data }).catch(() => {})
   const idFromRoute = route.params.conversationId
   // 1）URL 带会话 id（含刷新）：直接开它
   if (idFromRoute) {
@@ -360,6 +363,11 @@ const suggestions = [
 </script>
 
 <style scoped>
+.key-link {
+  color: #345782;
+  font-size: 12px;
+  white-space: nowrap;
+}
 /* 浅色令牌：与 ChatGPT 网页版一致（252 底、白面、0.06~0.16 的黑透边框） */
 .guide-layout {
   --bg: #fcfcfc;

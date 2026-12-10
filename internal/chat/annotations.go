@@ -146,6 +146,10 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer, err := s.app.Complete(ctx, userID, scene, system, prompt)
+	if status, message, ok := platform.ModelAccessError(err); ok {
+		platform.Error(w, status, message)
+		return
+	}
 	answer = strings.TrimSpace(answer)
 	if err != nil || answer == "" {
 		platform.Error(w, http.StatusInternalServerError, "批注生成失败，请重试")
