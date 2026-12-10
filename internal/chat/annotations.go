@@ -255,7 +255,8 @@ func (s server) insertAnnotation(w http.ResponseWriter, ctx context.Context, use
 		databaseError(w, err)
 		return
 	}
-	// Check the quota again after the network call, without holding a connection during generation.
+	// 生成期间释放数据库连接。模型返回后在写入事务内重新检查批注上限，
+	// 处理同一目标在此期间新增批注的情况。
 	if !canAddAnnotation(w, ctx, tx, userID, input.TargetType, input.TargetID) {
 		return
 	}

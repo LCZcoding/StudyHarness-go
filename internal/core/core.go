@@ -9,27 +9,35 @@ import (
 	"time"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type handlers struct{ app *platform.App }
 
-func Register(mux *http.ServeMux, app *platform.App) {
+// Register 注册账号、会话、笔记、健康检查和调用统计接口。
+func Register(api *gin.RouterGroup, app *platform.App) {
 	h := handlers{app: app}
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
+	platform.GET(api, "/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("POST /api/auth/login", h.login)
-	mux.HandleFunc("POST /api/auth/register", h.register)
-	mux.HandleFunc("POST /api/auth/logout", h.logout)
-	mux.HandleFunc("POST /api/conversations", h.createConversation)
-	mux.HandleFunc("GET /api/conversations", h.listConversations)
-	mux.HandleFunc("GET /api/conversations/{conversationId}/messages", h.listMessages)
-	mux.HandleFunc("GET /api/notes", h.listNotes)
-	mux.HandleFunc("GET /api/notes/{messageId}", h.getNote)
-	mux.HandleFunc("PUT /api/notes/{messageId}", h.updateNote)
-	mux.HandleFunc("GET /api/metrics/summary", h.metrics)
+
+	auth := api.Group("/auth")
+	auth.POST("/login", platform.HTTP(h.login))
+	auth.POST("/register", platform.HTTP(h.register))
+	auth.POST("/logout", platform.HTTP(h.logout))
+
+	conversations := api.Group("/conversations")
+	conversations.POST("", platform.HTTP(h.createConversation))
+	platform.GET(conversations, "", h.listConversations)
+	platform.GET(conversations, "/:conversationId/messages", h.listMessages)
+
+	notes := api.Group("/notes")
+	platform.GET(notes, "", h.listNotes)
+	platform.GET(notes, "/:messageId", h.getNote)
+	notes.PUT("/:messageId", platform.HTTP(h.updateNote))
+	platform.GET(api, "/metrics/summary", h.metrics)
 }
 
 type credentials struct {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -58,12 +59,14 @@ type sectionDetail struct {
 	Content         string `json:"content"`
 }
 
-func Register(mux *http.ServeMux, app *platform.App) {
+// Register 注册章节资料接口。文本粘贴与文件上传共用切章、保存和检索索引逻辑。
+func Register(api *gin.RouterGroup, app *platform.App) {
 	c := controller{app: app}
-	mux.HandleFunc("POST /api/knowledge-items", c.create)
-	mux.HandleFunc("POST /api/knowledge-items/upload", c.upload)
-	mux.HandleFunc("GET /api/knowledge-items", c.list)
-	mux.HandleFunc("GET /api/knowledge-items/{knowledgeItemId}", c.detail)
+	items := api.Group("/knowledge-items")
+	items.POST("", platform.HTTP(c.create))
+	items.POST("/upload", platform.HTTP(c.upload))
+	platform.GET(items, "", c.list)
+	platform.GET(items, "/:knowledgeItemId", c.detail)
 }
 
 func (c controller) create(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +229,8 @@ func (c controller) insertDocument(ctx context.Context, userID, title string, so
 		return err
 	}
 	defer tx.Rollback()
-	// Use a transaction lock across concurrent imports of the same title.
+	// 同一个用户并发导入同名资料时，事务锁让查重与写入按顺序执行。
+	// 章节在同一个事务内全部提交，避免保存失败后留下半份资料。
 	if _, err := tx.ExecContext(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "material:"+userID+":"+title); err != nil {
 		return err
 	}

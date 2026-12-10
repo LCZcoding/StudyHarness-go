@@ -9,35 +9,26 @@ import (
 	"strings"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 )
 
 type service struct{ app *platform.App }
 
-func Register(mux *http.ServeMux, app *platform.App) {
+// Register 注册测验、复习、进度、待办和演练接口。
+func Register(api *gin.RouterGroup, app *platform.App) {
 	s := service{app: app}
-	mux.HandleFunc("POST /api/quiz/generate", s.generateHTTP)
-	mux.HandleFunc("POST /api/quiz/{questionId}/attempt", s.attemptHTTP)
-	mux.HandleFunc("POST /api/quiz/{questionId}/help", s.helpHTTP)
-	mux.HandleFunc("POST /api/quiz/{questionId}/skip", s.skipHTTP)
-	mux.HandleFunc("GET /api/quiz/{resource}/{subresource}", s.quizReadHTTP)
-	mux.HandleFunc("GET /api/todos", s.todosHTTP)
-	mux.HandleFunc("POST /api/review/start", s.reviewHTTP)
-	mux.HandleFunc("POST /api/practice/guide", s.practiceHTTP)
-	mux.HandleFunc("GET /api/progress", s.progressHTTP)
-}
+	quiz := api.Group("/quiz")
+	quiz.POST("/generate", platform.HTTP(s.generateHTTP))
+	quiz.POST("/:questionId/attempt", platform.HTTP(s.attemptHTTP))
+	quiz.POST("/:questionId/help", platform.HTTP(s.helpHTTP))
+	quiz.POST("/:questionId/skip", platform.HTTP(s.skipHTTP))
+	platform.GET(quiz, "/conversations/:conversationId", s.conversationHTTP)
+	platform.GET(quiz, "/:questionId/help", s.helpHistoryHTTP)
 
-func (s service) quizReadHTTP(w http.ResponseWriter, r *http.Request) {
-	resource, subresource := r.PathValue("resource"), r.PathValue("subresource")
-	switch {
-	case resource == "conversations":
-		r.SetPathValue("conversationId", subresource)
-		s.conversationHTTP(w, r)
-	case subresource == "help":
-		r.SetPathValue("questionId", resource)
-		s.helpHistoryHTTP(w, r)
-	default:
-		http.NotFound(w, r)
-	}
+	platform.GET(api, "/todos", s.todosHTTP)
+	api.POST("/review/start", platform.HTTP(s.reviewHTTP))
+	api.POST("/practice/guide", platform.HTTP(s.practiceHTTP))
+	platform.GET(api, "/progress", s.progressHTTP)
 }
 
 type requestError struct {
@@ -219,8 +210,8 @@ type dbQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// Short write transactions share a per-user lock so review, retry, skip, and
-// grading cannot move or rewrite the same schedule concurrently.
+// 同一用户的复习、重试、跳过和判分共用事务锁，使它们读到上一笔已经提交的状态。
+// 锁跟随数据库事务释放。模型调用在事务之外执行，避免等待模型时占住连接和锁。
 func (s service) beginQuizWrite(ctx context.Context, userID string) (*sql.Tx, error) {
 	tx, err := s.app.DB.BeginTx(ctx, nil)
 	if err != nil {

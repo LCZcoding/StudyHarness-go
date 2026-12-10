@@ -15,9 +15,6 @@ import (
 	"time"
 
 	dbschema "github.com/LCZcoding/StudyHarness-go/db"
-	"github.com/LCZcoding/StudyHarness-go/internal/chat"
-	"github.com/LCZcoding/StudyHarness-go/internal/core"
-	"github.com/LCZcoding/StudyHarness-go/internal/learning"
 	"github.com/LCZcoding/StudyHarness-go/internal/materials"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 	_ "github.com/lib/pq"
@@ -72,17 +69,11 @@ func run() error {
 		return err
 	}
 
-	mux := http.NewServeMux()
-	core.Register(mux, app)
-	chat.Register(mux, app)
-	learning.Register(mux, app)
-	materials.Register(mux, app)
-	core.RegisterLegacy(mux, app, chat.GuidePrompt, env("STUDY_DATA_DIR", "data"), os.Getenv("STUDY_IMAGES_MCP_URL"))
-	setupAPIIndex(mux)
-	mux.Handle("GET /", frontend(env("STUDY_FRONTEND_DIR", "ai-agent-frontend/dist")))
+	router := newRouter(app, env("STUDY_FRONTEND_DIR", "ai-agent-frontend/dist"),
+		env("STUDY_DATA_DIR", "data"), os.Getenv("STUDY_IMAGES_MCP_URL"))
 	server := &http.Server{
 		Addr:              env("STUDY_ADDR", ":"+env("PORT", "8123")),
-		Handler:           cors(mux, env("STUDY_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
+		Handler:           cors(router, env("STUDY_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       90 * time.Second,
@@ -133,6 +124,7 @@ func initialize(ctx context.Context, app *platform.App, initDB bool) error {
 		return fmt.Errorf("connect PostgreSQL: %w", err)
 	}
 	if initDB {
+		// 内置 schema 用于初始化空库。已有数据的库要先按版本执行独立迁移脚本。
 		if _, err := app.DB.ExecContext(startup, dbschema.Schema); err != nil {
 			return fmt.Errorf("initialize database schema: %w", err)
 		}

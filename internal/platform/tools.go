@@ -96,8 +96,8 @@ func (a *App) searchWeb(ctx context.Context, query string) (string, error) {
 	return string(out), err
 }
 
-// Resolve and dial the same approved address to prevent a DNS change between
-// validation and connection. Redirects go through the same checks.
+// DNS 解析后连接同一个已通过检查的地址，避免校验和连接之间再次解析。
+// 跳转到新地址时重复相同的校验。
 var publicWebClient = &http.Client{
 	Timeout: 20 * time.Second,
 	Transport: &http.Transport{

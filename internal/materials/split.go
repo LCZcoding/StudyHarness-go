@@ -188,8 +188,8 @@ func packSections(units []section) []section {
 	return packed
 }
 
-// Java's text limits are defined in UTF-16 code units. Keep the same budget
-// without splitting supplementary characters when slicing Go strings.
+// Java 按 UTF-16 单元计算文字上限。Go 沿用这个口径，在字符边界裁剪，
+// 让同一份含 emoji 等补充字符的资料在两端得到一致的长度判定。
 func textLength(text string) int {
 	length := 0
 	for _, char := range text {

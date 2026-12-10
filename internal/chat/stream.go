@@ -15,19 +15,22 @@ import (
 
 	"github.com/LCZcoding/StudyHarness-go/internal/materials"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 )
 
 type server struct {
 	app *platform.App
 }
 
-func Register(mux *http.ServeMux, app *platform.App) {
+// Register 注册流式对话和批注接口。两条链路复用模型配置，但分别维护对话和批注记录。
+func Register(api *gin.RouterGroup, app *platform.App) {
 	s := server{app: app}
-	mux.HandleFunc("POST /api/ai/chat/stream", s.stream)
-	mux.HandleFunc("GET /api/annotations", s.listAnnotations)
-	mux.HandleFunc("POST /api/annotations/ask", s.askAnnotation)
-	mux.HandleFunc("PATCH /api/annotations/{id}", s.patchAnnotation)
-	mux.HandleFunc("DELETE /api/annotations/{id}", s.deleteAnnotation)
+	api.POST("/ai/chat/stream", platform.HTTP(s.stream))
+	annotations := api.Group("/annotations")
+	platform.GET(annotations, "", s.listAnnotations)
+	annotations.POST("/ask", platform.HTTP(s.askAnnotation))
+	annotations.PATCH("/:id", platform.HTTP(s.patchAnnotation))
+	annotations.DELETE("/:id", platform.HTTP(s.deleteAnnotation))
 }
 
 type streamRequest struct {
@@ -39,6 +42,7 @@ type streamRequest struct {
 }
 
 func (s server) stream(w http.ResponseWriter, r *http.Request) {
+	// 建立 SSE 前先校验请求体、登录态与会话归属，前端此时仍可按 HTTP 错误码处理。
 	var input streamRequest
 	if !platform.Decode(w, r, &input) {
 		return
@@ -161,6 +165,8 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 		fail(ctx.Err(), "回答中断，请稍后重试")
 		return
 	}
+	// 模型完整返回且请求仍有效时才保存整轮问答。提交事务后再发 note 和 done，
+	// 让前端收到结束事件时能立即查到笔记或对话记录。
 	messageType := "ANSWER"
 	if input.AsNote {
 		messageType = "NOTE"
@@ -207,7 +213,7 @@ func (s server) appendRound(ctx context.Context, conversationID, userID, userTex
 		return 0, err
 	}
 	defer tx.Rollback()
-	// Hold the conversation row until commit so concurrent rounds cannot interleave their messages.
+	// 事务持有会话行锁直到提交，使并发问答各自成对写入。
 	var lockedID string
 	if err := tx.QueryRowContext(ctx, `SELECT id::text FROM t_conversation
 		WHERE id=$1 AND user_id=$2 FOR UPDATE`, conversationID, userID).Scan(&lockedID); err != nil {

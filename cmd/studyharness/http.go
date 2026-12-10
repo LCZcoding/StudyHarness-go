@@ -6,10 +6,51 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/LCZcoding/StudyHarness-go/internal/chat"
+	"github.com/LCZcoding/StudyHarness-go/internal/core"
+	"github.com/LCZcoding/StudyHarness-go/internal/learning"
+	"github.com/LCZcoding/StudyHarness-go/internal/materials"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 )
+
+func newRouter(app *platform.App, frontendDir, dataDir, imagesMCPURL string) *gin.Engine {
+	router := gin.New()
+	router.RedirectTrailingSlash = false
+	router.HandleMethodNotAllowed = true
+
+	api := router.Group("/api")
+	core.Register(api, app)
+	chat.Register(api, app)
+	learning.Register(api, app)
+	materials.Register(api, app)
+	core.RegisterLegacy(api, app, chat.GuidePrompt, dataDir, imagesMCPURL)
+	setupAPIIndex(api)
+
+	serveFrontend := frontend(frontendDir)
+	fallback := func(c *gin.Context) {
+		if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+			c.Writer.Header().Del("Allow")
+			serveFrontend.ServeHTTP(c.Writer, c.Request)
+			return
+		}
+
+		// 以前的 GET / 会匹配前端路径，也参与 405 响应的 Allow 计算。
+		methods := strings.FieldsFunc(c.Writer.Header().Get("Allow"), func(r rune) bool {
+			return r == ',' || r == ' '
+		})
+		methods = append(methods, http.MethodGet, http.MethodHead)
+		slices.Sort(methods)
+		c.Header("Allow", strings.Join(slices.Compact(methods), ", "))
+		http.Error(c.Writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	}
+	router.NoRoute(fallback)
+	router.NoMethod(fallback)
+	return router
+}
 
 func cors(next http.Handler, allowed string) http.Handler {
 	origins := make(map[string]bool)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"github.com/gin-gonic/gin"
 )
 
 type legacy struct {
@@ -27,15 +28,16 @@ type legacy struct {
 	agentChats sync.Map
 }
 
-func RegisterLegacy(mux *http.ServeMux, app *platform.App, guide, dataDir, mcpURL string) {
+// RegisterLegacy 保留旧版对话和 LiManus 的访问路径，供现有调用方继续使用。
+func RegisterLegacy(api *gin.RouterGroup, app *platform.App, guide, dataDir, mcpURL string) {
 	h := &legacy{app: app, guide: guide, dataDir: dataDir, mcpURL: mcpURL}
-	mux.HandleFunc("GET /api/ai/love_app/chat/sync", func(w http.ResponseWriter, r *http.Request) {
+	platform.GET(api, "/ai/love_app/chat/sync", func(w http.ResponseWriter, r *http.Request) {
 		h.guideChat(w, r, false)
 	})
-	mux.HandleFunc("GET /api/ai/love_app/chat/sse", func(w http.ResponseWriter, r *http.Request) {
+	platform.GET(api, "/ai/love_app/chat/sse", func(w http.ResponseWriter, r *http.Request) {
 		h.guideChat(w, r, true)
 	})
-	mux.HandleFunc("GET /api/ai/manus/chat", h.manusChat)
+	platform.GET(api, "/ai/manus/chat", h.manusChat)
 }
 
 func (h *legacy) historyKey(r *http.Request, kind string) (string, func()) {
