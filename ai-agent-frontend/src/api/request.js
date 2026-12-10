@@ -20,7 +20,8 @@ const request = axios.create({
 request.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    console.error('[request error]', error?.message || error)
+    const status = error?.response?.status
+    console.error('[request error]', Number.isInteger(status) ? status : 'network')
     return Promise.reject(error)
   }
 )

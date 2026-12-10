@@ -14,7 +14,20 @@ import (
 
 const deepSeekModel = "deepseek-flash"
 
-// DeepSeekKeys 验证并加密保存账号的 Key。只有发起该账号的模型请求时才解密。
+type KeyStorageMode string
+
+const (
+	KeySession    KeyStorageMode = "session"
+	KeyRemembered KeyStorageMode = "remembered"
+)
+
+// DeepSeekKeyStatus 只包含有效保存方式与账号长期副本是否存在，用于显示和确认切换。
+type DeepSeekKeyStatus struct {
+	StorageMode      KeyStorageMode `json:"storageMode,omitempty"`
+	HasRememberedKey bool           `json:"hasRememberedKey"`
+}
+
+// DeepSeekKeys 验证 Key 并管理账号记住的加密副本。临时 Key 由登录会话持有。
 type DeepSeekKeys struct {
 	db     *sql.DB
 	cipher cipher.AEAD
@@ -53,15 +66,13 @@ func (s *DeepSeekKeys) client(key string) *Client {
 	}
 }
 
-func (s *DeepSeekKeys) Configured(ctx context.Context, userID string) (bool, error) {
+func (s *DeepSeekKeys) hasRememberedKey(ctx context.Context, userID string) (bool, error) {
 	var configured bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM t_user_deepseek_key WHERE user_id=$1)`, userID).Scan(&configured)
 	return configured, err
 }
 
-// Save 先验证新 Key，再用一条 SQL 替换记录。验证失败时，已保存的 Key 仍可用。
-func (s *DeepSeekKeys) Save(ctx context.Context, userID, key string) error {
-	key = strings.TrimSpace(key)
+func (s *DeepSeekKeys) validate(ctx context.Context, key string) error {
 	if len(key) == 0 || len(key) > 512 || strings.ContainsFunc(key, func(r rune) bool { return r < '!' || r > '~' }) {
 		return modelAccessError{http.StatusBadRequest, "请输入有效的 DeepSeek API Key 格式"}
 	}
@@ -90,34 +101,137 @@ func (s *DeepSeekKeys) Save(ctx context.Context, userID, key string) error {
 	}
 	for _, model := range models.Data {
 		if model.ID == deepSeekModel {
-			// 将账号 ID 作为关联数据，密文即使被复制到另一行也无法解密。
-			ciphertext := s.cipher.Seal(nil, nil, []byte(key), []byte(userID))
-			_, err = s.db.ExecContext(ctx, `
-				INSERT INTO t_user_deepseek_key (user_id, ciphertext) VALUES ($1, $2)
-				ON CONFLICT (user_id) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, updated_at=now()`,
-				userID, ciphertext)
-			return err
+			return nil
 		}
 	}
 	return modelAccessError{http.StatusUnprocessableEntity, "这把 Key 无法使用 deepseek-flash"}
 }
 
-func (s *DeepSeekKeys) Remove(ctx context.Context, userID string) error {
+func (s *DeepSeekKeys) remember(ctx context.Context, userID, key string) error {
+	// 用账号 ID 绑定密文，防止跨账号使用复制的密文。
+	ciphertext := s.cipher.Seal(nil, nil, []byte(key), []byte(userID))
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO t_user_deepseek_key (user_id, ciphertext) VALUES ($1, $2)
+		ON CONFLICT (user_id) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, updated_at=now()`,
+		userID, ciphertext)
+	return err
+}
+
+func (s *DeepSeekKeys) forget(ctx context.Context, userID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM t_user_deepseek_key WHERE user_id=$1`, userID)
 	return err
 }
 
-// ModelClient 每次按已登录的账号取 Key，替换或清除会影响下一次模型请求。
+// lockKeySession 在验证后重新检查会话。登出或过期的请求无法提交设置，也无法获取临时 Key。
+// 调用方持有单个会话的锁直到当前读写完成，避免和登出、清除或同一会话的替换交错。
+func lockKeySession(ctx context.Context, userID string) (*session, error) {
+	current, ok := ctx.Value(sessionContextKey{}).(*session)
+	if !ok || current.userID != userID {
+		return nil, modelAccessError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+	}
+	current.mu.Lock()
+	if !time.Now().Before(current.expires) {
+		current.deepSeekKey = ""
+		current.mu.Unlock()
+		return nil, modelAccessError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+	}
+	return current, nil
+}
+
+// DeepSeekKeyStatus 查询当前会话可用的 Key。当前会话的临时 Key 优先于账号长期副本。
+func (a *App) DeepSeekKeyStatus(ctx context.Context, userID string) (DeepSeekKeyStatus, error) {
+	current, err := lockKeySession(ctx, userID)
+	if err != nil {
+		return DeepSeekKeyStatus{}, err
+	}
+	defer current.mu.Unlock()
+	hasRemembered, err := a.DeepSeekKeys.hasRememberedKey(ctx, userID)
+	if err != nil {
+		return DeepSeekKeyStatus{}, err
+	}
+	status := DeepSeekKeyStatus{HasRememberedKey: hasRemembered}
+	switch {
+	case current.deepSeekKey != "":
+		status.StorageMode = KeySession
+	case hasRemembered:
+		status.StorageMode = KeyRemembered
+	}
+	return status, nil
+}
+
+// SaveDeepSeekKey 默认只保存到当前会话。任何有效配置的清除都在新 Key 验证成功后进行。
+func (a *App) SaveDeepSeekKey(ctx context.Context, userID, key string, mode KeyStorageMode, forgetRemembered bool) error {
+	if mode == "" {
+		mode = KeySession
+	}
+	if mode != KeySession && mode != KeyRemembered {
+		return modelAccessError{http.StatusBadRequest, "请选择有效的 Key 保存方式"}
+	}
+	keys := a.DeepSeekKeys
+	key = strings.TrimSpace(key)
+	if err := keys.validate(ctx, key); err != nil {
+		return err
+	}
+	current, err := lockKeySession(ctx, userID)
+	if err != nil {
+		return err
+	}
+	defer current.mu.Unlock()
+
+	if mode == KeyRemembered {
+		if err := keys.remember(ctx, userID, key); err != nil {
+			return err
+		}
+		current.deepSeekKey = ""
+		return nil
+	}
+	if forgetRemembered {
+		if err := keys.forget(ctx, userID); err != nil {
+			return err
+		}
+	} else {
+		hasRemembered, err := keys.hasRememberedKey(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if hasRemembered {
+			return modelAccessError{http.StatusConflict, "切换前请确认移除账号长期保存的 Key"}
+		}
+	}
+	current.deepSeekKey = key
+	return nil
+}
+
+// RemoveDeepSeekKey 清除当前生效的保存方式。另一个会话的临时 Key 保持独立。
+func (a *App) RemoveDeepSeekKey(ctx context.Context, userID string) error {
+	current, err := lockKeySession(ctx, userID)
+	if err != nil {
+		return err
+	}
+	defer current.mu.Unlock()
+	if current.deepSeekKey != "" {
+		current.deepSeekKey = ""
+		return nil
+	}
+	return a.DeepSeekKeys.forget(ctx, userID)
+}
+
+// ModelClient 根据通过认证的会话获取 Key。一次请求拿到的凭证只用于该次调用。
 func (a *App) ModelClient(ctx context.Context, userID string) (*Client, error) {
 	keys := a.DeepSeekKeys
 	if keys == nil {
 		return a.AI, nil
 	}
-	if userID == "" {
-		return nil, modelAccessError{http.StatusPreconditionRequired, "请登录并在设置中配置 DeepSeek API Key"}
+	current, err := lockKeySession(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer current.mu.Unlock()
+	if current.deepSeekKey != "" {
+		return keys.client(current.deepSeekKey), nil
 	}
 	var ciphertext []byte
-	err := keys.db.QueryRowContext(ctx, `SELECT ciphertext FROM t_user_deepseek_key WHERE user_id=$1`, userID).Scan(&ciphertext)
+	err = keys.db.QueryRowContext(ctx, `SELECT ciphertext FROM t_user_deepseek_key WHERE user_id=$1`, userID).Scan(&ciphertext)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, modelAccessError{http.StatusPreconditionRequired, "请先在设置中配置 DeepSeek API Key"}
 	}

@@ -17,7 +17,7 @@ func apiIndex(routes []apiRoute) map[string]any {
 	bodies := map[string]map[string]any{
 		"post /auth/login":                jsonBody("username password", "username:s password:s"),
 		"post /auth/register":             jsonBody("username password", "username:s password:s"),
-		"put /settings/ai/key":            jsonBody("key", "key:s"),
+		"put /settings/ai/key":            jsonBody("key", "key:s storageMode:s forgetRemembered:b"),
 		"post /conversations":             jsonBody("mode", "mode:s"),
 		"post /ai/chat/stream":            jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
 		"put /notes/{messageId}":          jsonBody("content", "content:s"),
@@ -53,6 +53,10 @@ func apiIndex(routes []apiRoute) map[string]any {
 			operation["security"] = []map[string][]string{{"session": {}}}
 			responses["401"] = map[string]any{"description": "未登录"}
 			responses["403"] = map[string]any{"description": "无权访问"}
+		}
+		if route.method == "put" && route.path == "/settings/ai/key" {
+			operation["description"] = "要求 HTTPS。storageMode 默认为 session，仅在当前登录会话使用。remembered 会按账号加密保存。切换到 session 并移除账号旧副本时须确认 forgetRemembered。"
+			responses["409"] = map[string]any{"description": "需要确认移除账号已记住的 Key"}
 		}
 		params := make([]map[string]any, 0)
 		for _, segment := range strings.Split(route.path, "/") {

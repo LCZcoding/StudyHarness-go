@@ -12,18 +12,24 @@ func (h handlers) aiSettings(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	keys := h.app.DeepSeekKeys
-	var configured bool
-	if keys != nil {
+	requiresKey := h.app.DeepSeekKeys != nil
+	var status platform.DeepSeekKeyStatus
+	if requiresKey {
 		var err error
-		configured, err = keys.Configured(r.Context(), userID)
+		status, err = h.app.DeepSeekKeyStatus(r.Context(), userID)
 		if err != nil {
-			platform.InternalError(w, err)
+			writeKeyError(w, err)
 			return
 		}
 	}
-	platform.JSON(w, http.StatusOK, map[string]bool{
-		"requiresKey": keys != nil, "configured": configured, "vectorEnabled": h.app.VectorEnabled,
+	platform.JSON(w, http.StatusOK, struct {
+		platform.DeepSeekKeyStatus
+		RequiresKey   bool `json:"requiresKey"`
+		Configured    bool `json:"configured"`
+		VectorEnabled bool `json:"vectorEnabled"`
+	}{
+		DeepSeekKeyStatus: status, RequiresKey: requiresKey,
+		Configured: status.StorageMode != "", VectorEnabled: h.app.VectorEnabled,
 	})
 }
 
@@ -33,23 +39,25 @@ func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	keys := h.app.DeepSeekKeys
-	if keys == nil {
+	if h.app.DeepSeekKeys == nil {
 		platform.Error(w, http.StatusForbidden, "当前实例未启用用户自带 Key")
 		return
 	}
-	var input struct {
-		Key string `json:"key"`
+	if !h.app.IsHTTPS(r) {
+		platform.Error(w, http.StatusForbidden, "请通过 HTTPS 提交 DeepSeek API Key")
+		return
 	}
+	var input struct {
+		Key              string                  `json:"key"`
+		StorageMode      platform.KeyStorageMode `json:"storageMode"`
+		ForgetRemembered bool                    `json:"forgetRemembered"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if !platform.Decode(w, r, &input) {
 		return
 	}
-	if err := keys.Save(r.Context(), userID, input.Key); err != nil {
-		if status, message, ok := platform.ModelAccessError(err); ok {
-			platform.Error(w, status, message)
-		} else {
-			platform.InternalError(w, err)
-		}
+	if err := h.app.SaveDeepSeekKey(r.Context(), userID, input.Key, input.StorageMode, input.ForgetRemembered); err != nil {
+		writeKeyError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -62,10 +70,18 @@ func (h handlers) removeDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.app.DeepSeekKeys != nil {
-		if err := h.app.DeepSeekKeys.Remove(r.Context(), userID); err != nil {
-			platform.InternalError(w, err)
+		if err := h.app.RemoveDeepSeekKey(r.Context(), userID); err != nil {
+			writeKeyError(w, err)
 			return
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeKeyError(w http.ResponseWriter, err error) {
+	if status, message, ok := platform.ModelAccessError(err); ok {
+		platform.Error(w, status, message)
+		return
+	}
+	platform.InternalError(w, err)
 }

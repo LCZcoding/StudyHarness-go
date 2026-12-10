@@ -34,7 +34,7 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 	router := newRouter(app, t.TempDir(), t.TempDir(), "")
 	call := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "https://study.test"+path, strings.NewReader(body))
 		if cookie != nil {
 			req.AddCookie(cookie)
 		}
@@ -71,14 +71,14 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 	aliceChat, bobChat := newConversation(alice), newConversation(bob)
 	call("GET", "/api/settings/ai", "", nil, 401)
 	call("POST", "/api/ai/chat/stream", aliceChat, alice, 428)
-	call("PUT", "/api/settings/ai/key", `{"key":"test-alice-key"}`, alice, 204)
-	call("PUT", "/api/settings/ai/key", `{"key":"invalid-key"}`, alice, 422)
+	call("PUT", "/api/settings/ai/key", `{"key":"test-alice-key","storageMode":"remembered"}`, alice, 204)
+	call("PUT", "/api/settings/ai/key", `{"key":"invalid-key","storageMode":"remembered"}`, alice, 422)
 	configuration := call("GET", "/api/settings/ai", "", alice, 200).Body.String()
-	if !strings.Contains(configuration, `"configured":true`) || strings.Contains(configuration, "test-alice-key") {
+	if !strings.Contains(configuration, `"storageMode":"remembered"`) || strings.Contains(configuration, "test-alice-key") {
 		t.Fatal("account settings must expose status only")
 	}
 	call("POST", "/api/ai/chat/stream", bobChat, bob, 428)
-	call("PUT", "/api/settings/ai/key", `{"key":"test-bob-key"}`, bob, 204)
+	call("PUT", "/api/settings/ai/key", `{"key":"test-bob-key","storageMode":"remembered"}`, bob, 204)
 	call("POST", "/api/ai/chat/stream", aliceChat, bob, 403)
 	for _, test := range []struct {
 		cookie     *http.Cookie
@@ -107,6 +107,136 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 	call("GET", "/api/auth/session", "", alice, 401)
 }
 
+func TestDeepSeekStorageModesWithPostgres(t *testing.T) {
+	db := accountTestDB(t)
+	secret := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	makeApp := func() *platform.App {
+		t.Helper()
+		keys, err := platform.NewDeepSeekKeys(db, secret, &deepSeekTestTransport{t: t})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &platform.App{DB: db, DeepSeekKeys: keys, HistoryChars: 8000}
+	}
+	app := makeApp()
+	if err := initialize(context.Background(), app, true); err != nil {
+		t.Fatal(err)
+	}
+	router := newRouter(app, t.TempDir(), t.TempDir(), "")
+	const settings, settingKey = "/api/settings/ai", "/api/settings/ai/key"
+	call := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://study.test"+path, strings.NewReader(body))
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("%s %s: status %d, want %d, response %s", method, path, res.Code, status, res.Body)
+		}
+		for _, key := range []string{"test-alice-key", "test-bob-key", "invalid-key"} {
+			if strings.Contains(res.Body.String(), key) || strings.Contains(fmt.Sprint(res.Header()), key) {
+				t.Fatalf("%s %s leaked a Key", method, path)
+			}
+		}
+		return res
+	}
+	auth := func(action, username string, status int) *http.Cookie {
+		t.Helper()
+		body := fmt.Sprintf(`{"username":%q,"password":"local-test-123"}`, username)
+		return call("POST", "/api/auth/"+action, body, nil, status).Result().Cookies()[0]
+	}
+	assertMode := func(cookie *http.Cookie, mode platform.KeyStorageMode, remembered bool) {
+		t.Helper()
+		res := call("GET", settings, "", cookie, 200)
+		var got struct {
+			platform.DeepSeekKeyStatus
+			Configured bool
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil ||
+			got.StorageMode != mode || got.HasRememberedKey != remembered || got.Configured != (mode != "") {
+			t.Fatalf("unexpected settings for mode %q: %s", mode, res.Body)
+		}
+	}
+	countRemembered := func(want int) {
+		t.Helper()
+		var got int
+		if err := db.QueryRow("SELECT count(*) FROM t_user_deepseek_key").Scan(&got); err != nil || got != want {
+			t.Fatalf("remembered rows = %d, want %d, error %v", got, want, err)
+		}
+	}
+	alice := auth("register", "test-alice", 201)
+	otherAlice := auth("login", "test-alice", 200)
+	bob := auth("register", "test-bob", 201)
+	conversation := call("POST", "/api/conversations", `{"mode":"FREE_CHAT"}`, alice, 201)
+	var info struct{ ConversationID string }
+	if err := json.Unmarshal(conversation.Body.Bytes(), &info); err != nil || info.ConversationID == "" {
+		t.Fatal("missing conversation ID")
+	}
+	chat := fmt.Sprintf(`{"conversationId":%q,"message":"第一题","useTools":true}`, info.ConversationID)
+	assertChat := func(cookie *http.Cookie, want string) {
+		t.Helper()
+		response := call("POST", "/api/ai/chat/stream", chat, cookie, 200).Body.String()
+		if !strings.Contains(response, want) || !strings.Contains(response, "event:done") {
+			t.Fatalf("unexpected stream %s", response)
+		}
+	}
+
+	// 明文 HTTP 及非受信任来源伪造的转发头都不能提交 Key。
+	plain := httptest.NewRequest("PUT", settingKey, strings.NewReader(`{"key":"test-alice-key"}`))
+	plain.AddCookie(alice)
+	plain.Header.Set("X-Forwarded-Proto", "https")
+	rejected := httptest.NewRecorder()
+	router.ServeHTTP(rejected, plain)
+	if rejected.Code != 403 {
+		t.Fatalf("HTTP key submission returned %d, want 403", rejected.Code)
+	}
+
+	call("PUT", settingKey, `{"key":"test-alice-key"}`, alice, 204)
+	countRemembered(0)
+	assertMode(alice, platform.KeySession, false)
+	assertMode(otherAlice, "", false)
+	call("POST", "/api/ai/chat/stream", chat, otherAlice, 428)
+	assertChat(alice, "来自账号甲")
+	summary := call("POST", "/api/knowledge-items", `{"title":"队列笔记","content":"# 排队\n队列中的任务依次执行。"}`, alice, 201)
+	if !strings.Contains(summary.Body.String(), `"summary":"来自账号甲"`) {
+		t.Fatal("the non-streaming summary did not use the active session Key")
+	}
+	call("PUT", settingKey, `{"key":"invalid-key","storageMode":"remembered"}`, alice, 422)
+	assertMode(alice, platform.KeySession, false)
+	assertChat(alice, "来自账号甲")
+	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"session"}`, otherAlice, 204)
+	assertChat(otherAlice, "来自账号乙")
+	call("DELETE", settingKey, "", alice, 204)
+	assertMode(alice, "", false)
+	assertChat(otherAlice, "来自账号乙")
+	call("POST", "/api/auth/logout", "", otherAlice, 204)
+	call("GET", settings, "", otherAlice, 401)
+	otherAlice = auth("login", "test-alice", 200)
+	assertMode(otherAlice, "", false)
+
+	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"remembered"}`, alice, 204)
+	countRemembered(1)
+	assertMode(otherAlice, platform.KeyRemembered, true)
+	call("PUT", settingKey, `{"key":"test-alice-key"}`, otherAlice, 409)
+	call("PUT", settingKey, `{"key":"invalid-key","storageMode":"session","forgetRemembered":true}`, otherAlice, 422)
+	countRemembered(1)
+	assertChat(alice, "来自账号乙")
+	call("PUT", settingKey, `{"key":"test-alice-key","storageMode":"session","forgetRemembered":true}`, otherAlice, 204)
+	countRemembered(0)
+	assertMode(alice, "", false)
+	assertChat(otherAlice, "来自账号甲")
+
+	call("PUT", settingKey, `{"key":"test-bob-key","storageMode":"remembered"}`, bob, 204)
+	restarted := makeApp()
+	router = newRouter(restarted, t.TempDir(), t.TempDir(), "")
+	call("GET", settings, "", otherAlice, 401)
+	assertMode(auth("login", "test-alice", 200), "", false)
+	assertMode(auth("login", "test-bob", 200), platform.KeyRemembered, true)
+	countRemembered(1)
+}
+
 type deepSeekTestTransport struct{ t *testing.T }
 
 func (m *deepSeekTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -123,16 +253,24 @@ func (m *deepSeekTestTransport) RoundTrip(r *http.Request) (*http.Response, erro
 		body = `{"data":[{"id":"deepseek-flash"}]}`
 	case r.Method == "POST" && r.URL.Path == "/chat/completions":
 		var payload struct {
-			Model string
-			Tools []struct{ Type string }
+			Model  string
+			Stream bool
+			Tools  []struct{ Type string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			m.t.Fatal(err)
 		}
-		if payload.Model != "deepseek-flash" || len(payload.Tools) != 2 || payload.Tools[0].Type != "deepseek_web_search" {
-			m.t.Error("wrong DeepSeek model or web tools")
+		if payload.Model != "deepseek-flash" {
+			m.t.Error("wrong DeepSeek model")
 		}
-		body = fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", answer)
+		if payload.Stream {
+			if len(payload.Tools) != 2 || payload.Tools[0].Type != "deepseek_web_search" {
+				m.t.Error("wrong DeepSeek web tools")
+			}
+			body = fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", answer)
+		} else {
+			body = fmt.Sprintf(`{"choices":[{"message":{"role":"assistant","content":%q}}]}`, answer)
+		}
 	default:
 		m.t.Errorf("unexpected provider route %s %s", r.Method, r.URL.Path)
 		status = http.StatusNotFound

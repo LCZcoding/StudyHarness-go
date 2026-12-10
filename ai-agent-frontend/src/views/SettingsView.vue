@@ -11,27 +11,48 @@
           <p class="model">deepseek-flash</p>
         </div>
         <span v-if="configuration?.requiresKey" class="state" :class="{ connected: configuration.configured }">
-          {{ configuration.configured ? '已保存' : '未配置' }}
+          {{ statusText }}
         </span>
       </div>
 
       <p v-if="loading" role="status">正在读取配置…</p>
       <p v-else-if="configuration && !configuration.requiresKey">当前实例由部署方配置模型。</p>
-      <form v-else-if="configuration" class="form" @submit.prevent="save">
+      <form v-else-if="configuration" class="form" autocomplete="off" @submit.prevent="save">
         <label for="deepseek-key">{{ configuration.configured ? '替换 API Key' : '输入 API Key' }}</label>
         <input
           id="deepseek-key"
           v-model="draft"
           type="password"
-          autocomplete="new-password"
+          autocomplete="off"
           spellcheck="false"
           maxlength="512"
-          :disabled="busy"
+          :disabled="busy || !securePage"
           required
+          aria-describedby="deepseek-key-help"
         />
-        <p class="help">模型调用计入你的 DeepSeek 账户。Key 加密保存，页面只显示配置状态。</p>
+        <p id="deepseek-key-help" class="help">你的 Key 会发送给 StudyHarness 后端，用于代你调用 DeepSeek。费用计入你的 DeepSeek 账户。</p>
+        <p v-if="!securePage" class="error" role="status">请通过 HTTPS 打开本页后再填写 Key。</p>
+        <fieldset class="storage" :disabled="busy || !securePage">
+          <legend>保存方式</legend>
+          <label class="option">
+            <input v-model="storageMode" type="radio" name="key-storage" value="session" />
+            <span>仅本次会话使用
+              <small>刷新后可用。登出、会话闲置过期、清除或服务重启后需重新填写。</small>
+            </span>
+          </label>
+          <label class="option">
+            <input v-model="storageMode" type="radio" name="key-storage" value="remembered" />
+            <span>记住 Key
+              <small>按账号加密保存，下次登录可继续用。可在本页清除账号保存的 Key。</small>
+            </span>
+          </label>
+        </fieldset>
+        <label v-if="requiresForget" class="option confirmation">
+          <input v-model="confirmForget" type="checkbox" :disabled="busy || !securePage" required />
+          <span>确认移除长期保存的副本。新 Key 验证成功后才会移除。</span>
+        </label>
         <div class="actions">
-          <button class="primary" type="submit" :disabled="busy || !draft.trim()">
+          <button class="primary" type="submit" :disabled="busy || !securePage || !draft.trim() || (requiresForget && !confirmForget)">
             {{ pending === 'save' ? '正在验证…' : '验证并保存' }}
           </button>
           <button v-if="configuration.configured && !confirmRemove" type="button" :disabled="busy" @click="confirmRemove = true">
@@ -39,7 +60,8 @@
           </button>
         </div>
         <div v-if="confirmRemove" class="confirmation">
-          <p>清除后，发起新的 AI 请求前需要重新配置。</p>
+          <p v-if="configuration.storageMode === 'remembered'">清除账号记住的 Key 后，其他会话也无法再使用这份副本。</p>
+          <p v-else>清除当前会话的临时 Key。</p>
           <div class="actions">
             <button type="button" :disabled="busy" @click="confirmRemove = false">取消</button>
             <button type="button" :disabled="busy" @click="remove">
@@ -56,7 +78,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAISettings, removeDeepSeekKey, saveDeepSeekKey } from '../api/aiSettings.js'
 import { messageOf, redirectOn401 } from '../utils/apiError.js'
@@ -66,11 +88,24 @@ const route = useRoute()
 const configuration = ref(null)
 const loading = ref(true)
 const draft = ref('')
+const storageMode = ref('session')
+const confirmForget = ref(false)
 const confirmRemove = ref(false)
 const pending = ref('')
 const error = ref('')
 const notice = ref('')
 const busy = computed(() => !!pending.value)
+const securePage = typeof window !== 'undefined' && window.location.protocol === 'https:'
+const requiresForget = computed(() => storageMode.value === 'session' && configuration.value?.hasRememberedKey)
+const statusText = computed(() => {
+  switch (configuration.value?.storageMode) {
+    case 'session': return '仅本次会话'
+    case 'remembered': return '已记住'
+    default: return '未配置'
+  }
+})
+
+watch(storageMode, () => { confirmForget.value = false })
 
 async function load() {
   loading.value = true
@@ -85,18 +120,28 @@ async function load() {
 }
 
 async function save() {
-  if (busy.value || !draft.value.trim()) return
+  if (busy.value || !securePage || !draft.value.trim() || (requiresForget.value && !confirmForget.value)) return
   error.value = ''
   notice.value = ''
   pending.value = 'save'
   try {
-    await saveDeepSeekKey(draft.value.trim())
+    const mode = storageMode.value
+    await saveDeepSeekKey(draft.value.trim(), mode, requiresForget.value && confirmForget.value)
     draft.value = ''
     confirmRemove.value = false
+    confirmForget.value = false
     configuration.value.configured = true
-    notice.value = 'DeepSeek API Key 已验证并保存'
+    configuration.value.storageMode = mode
+    configuration.value.hasRememberedKey = mode === 'remembered'
+    notice.value = mode === 'remembered' ? '已验证并记住 DeepSeek Key' : '已验证，本次会话可使用 DeepSeek Key'
   } catch (e) {
-    if (!redirectOn401(e, router, route)) error.value = messageOf(e, '保存失败，请稍后重试')
+    if (!redirectOn401(e, router, route)) {
+      if (e.response?.status === 409) {
+        confirmForget.value = false
+        await load()
+      }
+      error.value = messageOf(e, '保存失败，请稍后重试')
+    }
   } finally {
     pending.value = ''
   }
@@ -111,8 +156,9 @@ async function remove() {
     await removeDeepSeekKey()
     draft.value = ''
     confirmRemove.value = false
-    configuration.value.configured = false
-    notice.value = 'DeepSeek API Key 已清除'
+    configuration.value = null
+    await load()
+    notice.value = '已清除所选 Key'
   } catch (e) {
     if (!redirectOn401(e, router, route)) error.value = messageOf(e, '清除失败，请稍后重试')
   } finally {
@@ -158,7 +204,7 @@ p { font-size: 14px; line-height: 1.6; color: #57575e; }
 .state.connected { background: #edf4ef; color: #275537; }
 .form { display: grid; gap: 9px; }
 label { font-size: 14px; font-weight: 600; }
-input {
+#deepseek-key {
   width: 100%;
   padding: 10px 11px;
   border: 1px solid #c7c7ca;
@@ -168,6 +214,17 @@ input {
   font: 14px/1.4 ui-monospace, monospace;
 }
 .help { font-size: 13px; }
+.storage {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+legend { margin-bottom: 7px; font-size: 14px; font-weight: 600; }
+.option { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
+.option input { margin-top: 4px; accent-color: #0d0d0d; }
+.option small { display: block; color: #57575e; font-size: 12px; font-weight: 400; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
 button {
   padding: 8px 13px;

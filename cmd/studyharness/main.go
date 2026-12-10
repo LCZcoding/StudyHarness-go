@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -51,6 +52,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var httpsProxyIP netip.Addr
+	if raw := strings.TrimSpace(os.Getenv("STUDY_HTTPS_PROXY_IP")); raw != "" {
+		httpsProxyIP, err = netip.ParseAddr(raw)
+		if err != nil {
+			return errors.New("STUDY_HTTPS_PROXY_IP 需要反向代理连接 Go 时的 IP 地址")
+		}
+	}
 	historyChars, err := strconv.Atoi(env("STUDY_HISTORY_CHARS", "8000"))
 	if err != nil || historyChars < 1 {
 		return errors.New("STUDY_HISTORY_CHARS must be a positive integer")
@@ -67,7 +75,7 @@ func run() error {
 
 	app := &platform.App{
 		DB: database, AI: configureAI(), TavilyKey: os.Getenv("TAVILY_API_KEY"),
-		HistoryChars: historyChars, VectorEnabled: vector, SecureCookies: secureCookies,
+		HistoryChars: historyChars, VectorEnabled: vector, SecureCookies: secureCookies, HTTPSProxyIP: httpsProxyIP,
 	}
 	if byok {
 		app.DeepSeekKeys, err = platform.NewDeepSeekKeys(database, os.Getenv("STUDY_DEEPSEEK_KEY_ENCRYPTION_KEY"), nil)
@@ -78,6 +86,7 @@ func run() error {
 	if err := initialize(ctx, app, initDB); err != nil {
 		return err
 	}
+	go app.RunSessionCleanup(ctx)
 
 	router := newRouter(app, env("STUDY_FRONTEND_DIR", "ai-agent-frontend/dist"),
 		env("STUDY_DATA_DIR", "data"), os.Getenv("STUDY_IMAGES_MCP_URL"))
