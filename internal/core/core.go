@@ -7,23 +7,30 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 )
 
-type handlers struct{ app *platform.App }
+type handlers struct {
+	app     *platform.App
+	limits  authLimits
+	captcha *captchaChallenges
+}
 
 // Register 注册账号、会话、笔记、健康检查和调用统计接口。
 func Register(api *gin.RouterGroup, app *platform.App) {
-	h := handlers{app: app}
+	h := handlers{app: app, limits: newAuthLimits(), captcha: newCaptchaChallenges()}
 	platform.GET(api, "/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write([]byte("ok"))
 	})
 
 	auth := api.Group("/auth")
+	auth.POST("/captcha", platform.HTTP(h.issueCaptcha))
+	platform.GET(auth, "/captcha/:id", h.captchaImage)
 	auth.POST("/login", platform.HTTP(h.login))
 	auth.POST("/register", platform.HTTP(h.register))
 	auth.POST("/logout", platform.HTTP(h.logout))
@@ -48,8 +55,10 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 }
 
 type credentials struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
+	CaptchaID     string `json:"captchaId"`
+	CaptchaAnswer string `json:"captchaAnswer"`
 }
 
 func (h handlers) writeAccount(w http.ResponseWriter, status int, userID, username string) {
@@ -80,12 +89,31 @@ func (h handlers) session(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h handlers) login(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	ip := h.clientIP(r)
+	if !allowAuth(w, h.limits.loginIP, ip, now) {
+		return
+	}
 	var input credentials
-	if !platform.Decode(w, r, &input) {
+	if !decodeCredentials(w, r, &input) {
 		return
 	}
 	if strings.TrimSpace(input.Username) == "" || strings.TrimSpace(input.Password) == "" {
 		platform.Error(w, http.StatusBadRequest, "不得为空")
+		return
+	}
+	if utf8.RuneCountInString(input.Username) > 50 || len(input.Password) > 72 {
+		platform.Error(w, http.StatusUnauthorized, "用户名或密码错误")
+		return
+	}
+	account := strings.ToLower(strings.TrimSpace(input.Username))
+	if input.CaptchaID != "" || input.CaptchaAnswer != "" ||
+		h.limits.loginIP.challengeRequired(ip, now) || h.limits.loginAccount.challengeRequired(account, now) {
+		if !h.verifyCaptcha(w, input, captchaLogin, ip) {
+			return
+		}
+	}
+	if !allowAuth(w, h.limits.loginAccount, account, now) || !h.limits.allowWork(w, now) {
 		return
 	}
 	var userID, hash string
@@ -95,17 +123,38 @@ func (h handlers) login(w http.ResponseWriter, r *http.Request) {
 		platform.InternalError(w, err)
 		return
 	}
-	if err != nil || len(input.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password)) != nil {
-		platform.Error(w, http.StatusUnauthorized, "用户名或密码错误")
+	if errors.Is(err, sql.ErrNoRows) {
+		hash = missingUserHash
+	}
+	passwordErr := bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password))
+	if err != nil || passwordErr != nil {
+		now = time.Now()
+		sourceRequires := h.limits.loginIP.recordLoginFailure(ip, now)
+		accountRequires := h.limits.loginAccount.recordLoginFailure(account, now)
+		if sourceRequires || accountRequires {
+			captchaRequired(w, http.StatusUnauthorized, "用户名或密码错误，请完成图形验证码后重试")
+		} else {
+			platform.Error(w, http.StatusUnauthorized, "用户名或密码错误")
+		}
 		return
 	}
+	h.limits.loginAccount.clearLoginFailures(account)
 	h.app.SignIn(w, r, userID)
 	h.writeAccount(w, http.StatusOK, userID, input.Username)
 }
 
 func (h handlers) register(w http.ResponseWriter, r *http.Request) {
+	if h.app.RegistrationClosed {
+		platform.Error(w, http.StatusForbidden, "当前未开放注册")
+		return
+	}
+	now := time.Now()
+	ip := h.clientIP(r)
+	if !allowAuth(w, h.limits.regIP, ip, now) {
+		return
+	}
 	var input credentials
-	if !platform.Decode(w, r, &input) {
+	if !decodeCredentials(w, r, &input) {
 		return
 	}
 	switch {
@@ -123,6 +172,12 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(input.Password) > 72:
 		platform.Error(w, http.StatusBadRequest, "密码需 6~72 个字符，最多 72 字节")
+		return
+	}
+	if !h.verifyCaptcha(w, input, captchaRegister, ip) {
+		return
+	}
+	if !h.limits.allowWork(w, now) {
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)

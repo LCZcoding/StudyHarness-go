@@ -53,6 +53,9 @@ StudyHarness 和图片 MCP 启动时都会读取当前工作目录下的 `.env`�
 - `STUDY_PGVECTOR_ENABLED` 默认关闭，资料仍可导入、阅读和测验。显式启用时需要 pgvector 和部署方的向量服务。用 `AI_EMBEDDING_BASE_URL`、`AI_EMBEDDING_API_KEY`、`AI_EMBEDDING_MODEL` 配置，已有索引需沿用原嵌入模型。
 - 优先使用 `STUDY_ADDR` 指定监听地址，未设置时使用 `PORT`，默认监听 `:8123`。独立部署前端时用 `STUDY_CORS_ORIGINS` 配置允许的来源，以逗号分隔。端到端 HTTPS 部署可设 `STUDY_SECURE_COOKIES=true`。
 - 由反向代理终止 HTTPS 时，将 `STUDY_HTTPS_PROXY_IP` 设为代理连接 Go 时的源 IP。同机 Nginx 可以使用 `127.0.0.1`，并将 `STUDY_ADDR` 设为 `127.0.0.1:8123`、启用 `STUDY_SECURE_COOKIES=true`。在 Nginx 中用 `proxy_set_header X-Forwarded-Proto $scheme;` 覆盖来访的协议头。临时凭据提交路径是 `PUT /api/settings/ai/key`，反代和监控均应跳过记录这条请求的正文。
+- 注册和登录接口默认限流。登录按来源和用户名限流，格式无效的请求也会计入来源限额。注册按来源限流。超过限额返回 `429` 和 `Retry-After`。有现有账号的邀请测试环境可以设 `STUDY_REGISTRATION_ENABLED=false` 关闭自助注册。
+- 公开注册要求图形验证码。登录在同一来源或用户名累计失败 3 次后要求验证码，失败计数闲置 10 分钟后过期。验证码在本机生成，3 分钟内一次性有效。
+- 有反代时用 `proxy_set_header X-Real-IP $remote_addr;` 覆盖来访值。Go 只信任 `STUDY_HTTPS_PROXY_IP` 指定代理传来的地址。限流状态保存在进程内，单机部署的服务重启后会重新计算。
 - 前端与 `/api/ai/browser-model` 使用同一个 HTTPS 域名。反向代理在这条路径保留前端 `Host`，用 HTTP/1.1 转发 WebSocket `Upgrade` 和 `Connection`，读取超时至少 315 秒。配置了 CSP 时，允许 `connect-src` 访问官方 DeepSeek HTTPS 地址和本站的 `wss://` 地址。
 - `STUDY_HISTORY_CHARS` 默认 `8000`。旧版独立对话和 LiManus 的工作目录可用 `STUDY_DATA_DIR` 调整，默认 `data`。
 

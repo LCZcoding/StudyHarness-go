@@ -29,11 +29,12 @@ type Config struct {
 	InitDB        bool
 	VectorEnabled bool
 
-	Addr          string
-	CORSOrigins   string
-	SecureCookies bool
-	HTTPSProxyIP  netip.Addr
-	FrontendDir   string
+	Addr                string
+	CORSOrigins         string
+	SecureCookies       bool
+	HTTPSProxyIP        netip.Addr
+	RegistrationEnabled bool
+	FrontendDir         string
 
 	DeepSeekBYOK bool
 	AI           platform.Client
@@ -64,6 +65,9 @@ func loadConfig() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.SecureCookies, err = local.Bool("STUDY_SECURE_COOKIES", false); err != nil {
+		return Config{}, err
+	}
+	if cfg.RegistrationEnabled, err = local.Bool("STUDY_REGISTRATION_ENABLED", true); err != nil {
 		return Config{}, err
 	}
 	if raw := strings.TrimSpace(local.Get("STUDY_HTTPS_PROXY_IP")); raw != "" {

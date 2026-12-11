@@ -16,6 +16,7 @@ import (
 
 	dbschema "github.com/LCZcoding/StudyHarness-go/db"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/net/websocket"
 )
 
@@ -41,16 +42,17 @@ func TestDeepSeekSettingsAndChatWithPostgres(t *testing.T) {
 		}
 		return w
 	}
-	register := func(username string) *http.Cookie {
+	signIn := func(username string) *http.Cookie {
 		t.Helper()
-		res := call("POST", "/api/auth/register", fmt.Sprintf(`{"username":%q,"password":"local-test-123"}`, username), nil, 201)
+		createBYOKTestAccount(t, db, username)
+		res := call("POST", "/api/auth/login", fmt.Sprintf(`{"username":%q,"password":"local-test-123"}`, username), nil, 200)
 		cookie := res.Result().Cookies()[0]
 		if !cookie.HttpOnly || cookie.MaxAge != 15*24*60*60 {
-			t.Fatalf("registration did not return a persistent HttpOnly cookie")
+			t.Fatalf("login did not return a persistent HttpOnly cookie")
 		}
 		return cookie
 	}
-	alice, bob := register("test-alice"), register("test-bob")
+	alice, bob := signIn("test-alice"), signIn("test-bob")
 	restored := call("GET", "/api/auth/session", "", alice, 200)
 	if !strings.Contains(restored.Body.String(), "test-alice") || restored.Result().Cookies()[0].MaxAge != alice.MaxAge {
 		t.Fatal("session restoration did not renew the authenticated account")
@@ -139,10 +141,10 @@ func TestDeepSeekSessionDoesNotUseLegacyTableWithPostgres(t *testing.T) {
 		}
 		return res
 	}
-	auth := func(action, username string, status int) *http.Cookie {
+	signIn := func(username string) *http.Cookie {
 		t.Helper()
 		body := fmt.Sprintf(`{"username":%q,"password":"local-test-123"}`, username)
-		return call("POST", "/api/auth/"+action, body, nil, status).Result().Cookies()[0]
+		return call("POST", "/api/auth/login", body, nil, 200).Result().Cookies()[0]
 	}
 	assertMode := func(cookie *http.Cookie, mode platform.KeyStorageMode) {
 		t.Helper()
@@ -163,8 +165,9 @@ func TestDeepSeekSessionDoesNotUseLegacyTableWithPostgres(t *testing.T) {
 			t.Fatalf("remembered rows = %d, want %d, error %v", got, want, err)
 		}
 	}
-	alice := auth("register", "test-alice", 201)
-	otherAlice := auth("login", "test-alice", 200)
+	createBYOKTestAccount(t, db, "test-alice")
+	alice := signIn("test-alice")
+	otherAlice := signIn("test-alice")
 	if _, err := db.Exec(`INSERT INTO t_user_deepseek_key (user_id, ciphertext)
 		SELECT id, decode('DEADBEEF', 'hex') FROM t_user WHERE username='test-alice'`); err != nil {
 		t.Fatal(err)
@@ -215,7 +218,7 @@ func TestDeepSeekSessionDoesNotUseLegacyTableWithPostgres(t *testing.T) {
 	assertChat(otherAlice, "来自账号乙")
 	call("POST", "/api/auth/logout", "", otherAlice, 204)
 	call("GET", settings, "", otherAlice, 401)
-	otherAlice = auth("login", "test-alice", 200)
+	otherAlice = signIn("test-alice")
 	assertMode(otherAlice, "")
 	call("PUT", settingKey, `{"key":"test-alice-key"}`, otherAlice, 204)
 	assertChat(otherAlice, "来自账号甲")
@@ -223,7 +226,7 @@ func TestDeepSeekSessionDoesNotUseLegacyTableWithPostgres(t *testing.T) {
 	restarted := makeApp()
 	router = newRouter(restarted, t.TempDir(), t.TempDir(), "")
 	call("GET", settings, "", otherAlice, 401)
-	assertMode(auth("login", "test-alice", 200), "")
+	assertMode(signIn("test-alice"), "")
 	countRemembered(1)
 	var ciphertext string
 	if err := db.QueryRow(`SELECT encode(ciphertext,'hex') FROM t_user_deepseek_key`).Scan(&ciphertext); err != nil || ciphertext != "deadbeef" {
@@ -266,9 +269,10 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 		return payload, res.Cookies()
 	}
 	credentials := `{"username":"browser-account","password":"local-test-123"}`
-	_, registered := call("POST", "/api/auth/register", credentials, nil, "", 201)
+	createBYOKTestAccount(t, db, "browser-account")
+	_, firstSession := call("POST", "/api/auth/login", credentials, nil, "", 200)
 	_, secondSession := call("POST", "/api/auth/login", credentials, nil, "", 200)
-	cookie := registered[0]
+	cookie := firstSession[0]
 	body, _ := call("POST", "/api/conversations", `{"mode":"FREE_CHAT"}`, cookie, "", 201)
 	var conversation struct{ ConversationID string }
 	if err := json.Unmarshal(body, &conversation); err != nil || conversation.ConversationID == "" {
@@ -421,6 +425,17 @@ func TestUpgradeV2BackfillsStableDocumentID(t *testing.T) {
 	var repeatedID string
 	if err := db.QueryRow(`SELECT document_id::text FROM t_knowledge_item WHERE id=$1`, sectionID).Scan(&repeatedID); err != nil || repeatedID != documentID {
 		t.Fatalf("repeating V4 changed the document ID, error %v", err)
+	}
+}
+
+func createBYOKTestAccount(t *testing.T, db *sql.DB, username string) {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte("local-test-123"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO t_user (username, password_hash) VALUES ($1, $2)`, username, string(hash)); err != nil {
+		t.Fatal(err)
 	}
 }
 

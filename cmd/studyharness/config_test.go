@@ -71,7 +71,7 @@ func TestLoadConfigAddressPrecedence(t *testing.T) {
 			if cfg.Addr != test.want {
 				t.Errorf("listen address = %q, want %q", cfg.Addr, test.want)
 			}
-			if !cfg.InitDB || cfg.VectorEnabled || !cfg.DeepSeekBYOK || cfg.SecureCookies ||
+			if !cfg.InitDB || cfg.VectorEnabled || !cfg.DeepSeekBYOK || cfg.SecureCookies || !cfg.RegistrationEnabled ||
 				cfg.HTTPSProxyIP.IsValid() || cfg.HistoryChars != 8000 {
 				t.Error("unexpected startup defaults")
 			}
@@ -89,6 +89,7 @@ func TestLoadConfigRejectsInvalidEnvironment(t *testing.T) {
 		{"STUDY_PGVECTOR_ENABLED", "invalid"},
 		{"STUDY_DEEPSEEK_BYOK", "invalid"},
 		{"STUDY_SECURE_COOKIES", "invalid"},
+		{"STUDY_REGISTRATION_ENABLED", "invalid"},
 		{"STUDY_HTTPS_PROXY_IP", "127.0.0.1:443"},
 		{"STUDY_HISTORY_CHARS", "0"},
 		{"STUDY_HISTORY_CHARS", "many"},
@@ -146,7 +147,7 @@ func setConfigTestDatabase(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://config-test@localhost/test")
 	for _, name := range []string{
 		"STUDY_INIT_DB", "STUDY_PGVECTOR_ENABLED", "STUDY_DEEPSEEK_BYOK",
-		"STUDY_SECURE_COOKIES", "STUDY_HTTPS_PROXY_IP", "STUDY_HISTORY_CHARS",
+		"STUDY_SECURE_COOKIES", "STUDY_REGISTRATION_ENABLED", "STUDY_HTTPS_PROXY_IP", "STUDY_HISTORY_CHARS",
 	} {
 		t.Setenv(name, "")
 	}

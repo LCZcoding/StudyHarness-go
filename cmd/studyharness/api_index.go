@@ -15,8 +15,9 @@ type apiRoute struct {
 
 func apiIndex(routes []apiRoute) map[string]any {
 	bodies := map[string]map[string]any{
-		"post /auth/login":                jsonBody("username password", "username:s password:s"),
-		"post /auth/register":             jsonBody("username password", "username:s password:s"),
+		"post /auth/login":                jsonBody("username password", "username:s password:s captchaId:s captchaAnswer:s"),
+		"post /auth/register":             jsonBody("username password captchaId captchaAnswer", "username:s password:s captchaId:s captchaAnswer:s"),
+		"post /auth/captcha":              jsonBody("purpose", "purpose:s"),
 		"put /settings/ai/key":            jsonBody("key", "key:s storageMode:s"),
 		"post /conversations":             jsonBody("mode", "mode:s"),
 		"post /ai/chat/stream":            jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
@@ -49,6 +50,18 @@ func apiIndex(routes []apiRoute) map[string]any {
 				"content": map[string]any{"text/event-stream": map[string]any{"schema": apiType("s")}}}
 		}
 		operation := map[string]any{"summary": route.title, "responses": responses}
+		switch route.path {
+		case "/auth/login", "/auth/register", "/auth/captcha":
+			responses["403"] = map[string]any{"description": "需要图形验证码或当前未开放注册"}
+			responses["429"] = map[string]any{"description": "尝试过于频繁"}
+			if route.path == "/auth/login" {
+				responses["401"] = map[string]any{"description": "凭据错误，连续失败后要求图形验证码"}
+			}
+		case "/auth/captcha/{id}":
+			responses["200"] = map[string]any{"description": "图形验证码",
+				"content": map[string]any{"image/png": map[string]any{"schema": apiType("f")}}}
+			responses["404"] = map[string]any{"description": "验证码不可用"}
+		}
 		if !route.public {
 			operation["security"] = []map[string][]string{{"session": {}}}
 			responses["401"] = map[string]any{"description": "未登录"}
@@ -67,6 +80,8 @@ func apiIndex(routes []apiRoute) map[string]any {
 			kind := "i"
 			if name == "conversationId" || name == "knowledgeItemId" {
 				kind = "u"
+			} else if route.path == "/auth/captcha/{id}" {
+				kind = "s"
 			}
 			params = append(params, map[string]any{"name": name, "in": "path", "required": true, "schema": apiType(kind)})
 		}
@@ -135,6 +150,8 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"get", "/health", "健康检查", "200", true, false},
 		{"post", "/auth/register", "注册并登录", "201", true, false},
 		{"post", "/auth/login", "登录", "200", true, false},
+		{"post", "/auth/captcha", "领取图形验证码", "200", true, false},
+		{"get", "/auth/captcha/{id}", "获取验证码图片", "200", true, false},
 		{"post", "/auth/logout", "退出登录", "204", true, false},
 		{"get", "/auth/session", "恢复当前登录会话", "200", false, false},
 		{"get", "/settings/ai", "查询账号模型配置状态", "200", false, false},

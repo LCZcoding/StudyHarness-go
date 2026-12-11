@@ -6,8 +6,8 @@ import request from './request.js'
  * 成功：200 { userId }，同时服务端通过 Set-Cookie 下发 JSESSIONID（登录态就存在这个 Cookie 里）
  * 失败：401 { message: "用户名或密码错误" }
  */
-export const login = (username, password) =>
-  request.post('/auth/login', { username, password })
+export const login = (username, password, captcha) =>
+  request.post('/auth/login', { username, password, ...captcha })
 
 /**
  * 注册
@@ -15,8 +15,10 @@ export const login = (username, password) =>
  * 成功：201 { userId }，服务端同时写入 session（注册即登录，不用再调一次登录）
  * 失败：400 { message: "用户名已被占用" } / 400 { message: "用户名需 2~50 个字符" }
  */
-export const register = (username, password) =>
-  request.post('/auth/register', { username, password })
+export const register = (username, password, captcha) =>
+  request.post('/auth/register', { username, password, ...captcha })
+
+export const getCaptcha = (purpose) => request.post('/auth/captcha', { purpose })
 
 /**
  * 登出

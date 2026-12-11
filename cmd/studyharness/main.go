@@ -43,14 +43,15 @@ func run() error {
 	database.SetConnMaxIdleTime(dbConnMaxIdleTime)
 
 	app := &platform.App{
-		DB:            database,
-		AI:            &cfg.AI,
-		HistoryChars:  cfg.HistoryChars,
-		VectorEnabled: cfg.VectorEnabled,
-		TavilyKey:     cfg.TavilyKey,
-		PDFFont:       cfg.PDFFont,
-		SecureCookies: cfg.SecureCookies,
-		HTTPSProxyIP:  cfg.HTTPSProxyIP,
+		DB:                 database,
+		AI:                 &cfg.AI,
+		HistoryChars:       cfg.HistoryChars,
+		VectorEnabled:      cfg.VectorEnabled,
+		TavilyKey:          cfg.TavilyKey,
+		PDFFont:            cfg.PDFFont,
+		SecureCookies:      cfg.SecureCookies,
+		HTTPSProxyIP:       cfg.HTTPSProxyIP,
+		RegistrationClosed: !cfg.RegistrationEnabled,
 	}
 	if cfg.DeepSeekBYOK {
 		app.DeepSeekKeys = platform.NewDeepSeekKeys(nil)
