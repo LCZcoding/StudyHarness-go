@@ -16,14 +16,15 @@ import (
 )
 
 type Client struct {
-	BaseURL        string
-	APIKey         string
-	Model          string
-	EmbeddingURL   string
-	EmbeddingKey   string
-	EmbeddingModel string
-	EmbeddingDims  int
-	HTTP           *http.Client
+	BaseURL         string
+	APIKey          string
+	Model           string
+	EmbeddingURL    string
+	EmbeddingKey    string
+	EmbeddingModel  string
+	EmbeddingDims   int
+	HTTP            *http.Client
+	userDeepSeekKey bool
 }
 
 type Message struct {
@@ -43,6 +44,7 @@ type Tool struct {
 type Request struct {
 	Messages       []Message
 	Tools          []Tool
+	DeepSeekWeb    bool
 	MaxToolTurns   int
 	OnToolStart    func(string, json.RawMessage)
 	OnToolEnd      func(string, string, error)
@@ -145,9 +147,18 @@ func (c *Client) chat(ctx context.Context, req Request, onText func(string) erro
 	var fullText strings.Builder
 	for step := 0; step <= limit; step++ {
 		body := map[string]any{"model": c.Model, "messages": messages, "stream": streamed}
+		if c.userDeepSeekKey {
+			body["thinking"] = map[string]string{"type": "disabled"}
+		}
 		toolsActive := len(definitions) > 0 && step < limit && (req.DoneUsingTools == nil || !req.DoneUsingTools())
 		if toolsActive {
 			body["tools"] = definitions
+		}
+		if c.userDeepSeekKey && req.DeepSeekWeb {
+			body["tools"] = []map[string]string{
+				{"type": "deepseek_web_search", "name": "deepseek_web_search"},
+				{"type": "deepseek_read_url", "name": "deepseek_read_url"},
+			}
 		}
 		httpResp, err := c.post(ctx, "/chat/completions", body)
 		if err != nil {
@@ -171,7 +182,9 @@ func (c *Client) chat(ctx context.Context, req Request, onText func(string) erro
 				addUsage(&result.CompletionTokens, payload.Usage.Completion)
 			}
 		}
-		httpResp.Body.Close()
+		if closeErr := httpResp.Body.Close(); err == nil {
+			err = closeErr
+		}
 		fullText.WriteString(reply.Content)
 		result.Text = fullText.String()
 		if err != nil || len(reply.ToolCalls) == 0 {
@@ -393,6 +406,9 @@ func (c *Client) post(ctx context.Context, path string, payload any) (*http.Resp
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		resp.Body.Close()
+		if c.userDeepSeekKey {
+			return nil, deepSeekAccessError(resp.StatusCode)
+		}
 		return nil, &ProviderError{Status: resp.StatusCode}
 	}
 	return resp, nil

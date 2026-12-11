@@ -79,6 +79,15 @@ func (s server) stream(w http.ResponseWriter, r *http.Request) {
 		platform.Error(w, http.StatusForbidden, "会话不存在或无权访问")
 		return
 	}
+	client, err := s.app.ModelClient(r.Context(), userID)
+	if err != nil {
+		if status, message, ok := platform.ModelAccessError(err); ok {
+			platform.Error(w, status, message)
+		} else {
+			platform.InternalError(w, err)
+		}
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -88,14 +97,19 @@ func (s server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
-	s.runStream(ctx, cancel, w, userID, conversationID, input)
+	s.runStream(ctx, cancel, w, client, userID, conversationID, input)
 }
 
-func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, userID, conversationID string, input streamRequest) {
+func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, client *platform.Client, userID, conversationID string, input streamRequest) {
 	started := time.Now()
 	scene, system := "CHAT", GuidePrompt
 	if input.AsNote {
 		scene, system = "NOTE_GENERATE", notePrompt
+	}
+	nativeWeb := s.app.DeepSeekKeys != nil && input.UseTools && !input.AsNote
+	if nativeWeb {
+		// 内置联网与本地函数工具分开发送。联网轮仍从应用取得当前时间。
+		system += "\n当前时间：" + time.Now().Format(time.RFC3339)
 	}
 	var firstToken *time.Duration
 	var response platform.Response
@@ -110,6 +124,9 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 		}
 		slog.Warn("chat stream failed", "scene", scene, "conversationId", conversationID, "error", err)
 		record(err)
+		if _, detail, ok := platform.ModelAccessError(err); ok {
+			message = detail
+		}
 		_ = sendEvent(w, "error", map[string]string{"message": message})
 	}
 	emit := func(name string, payload any) error {
@@ -140,13 +157,13 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 	messages = append(messages, platform.Message{Role: "system", Content: system})
 	messages = append(messages, history...)
 	messages = append(messages, platform.Message{Role: "user", Content: prompt})
-	request := platform.Request{Messages: messages}
-	if !input.AsNote {
+	request := platform.Request{Messages: messages, DeepSeekWeb: nativeWeb}
+	if !input.AsNote && !nativeWeb {
 		request.Tools = s.app.ChatTools(input.UseTools)
 		request.OnToolStart, request.OnToolEnd = toolTrace(emit)
 	}
 	var full strings.Builder
-	response, err = s.app.AI.Stream(ctx, request, func(text string) error {
+	response, err = client.Stream(ctx, request, func(text string) error {
 		if text == "" {
 			return nil
 		}

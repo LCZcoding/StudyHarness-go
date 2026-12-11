@@ -1,4 +1,6 @@
 import { ref } from 'vue'
+import { getSession } from '../api/auth.js'
+import { setBrowserKeyAccount } from '../api/browserKey.js'
 
 // JSESSIONID 是 HttpOnly Cookie，JS 读不到；而且"有 Cookie ≠ 已登录"
 // （未登录请求也会被 Spring 发一个空会话）。所以登录态由前端用一个显式标记记住，
@@ -9,21 +11,42 @@ const AUTH_KEY = 'ai-agent-auth'
 // 所以它只是一份可随时丢弃的显示缓存，丢了也不影响鉴权。
 const USERNAME_KEY = 'ai-agent-username'
 
-export const isAuthenticated = ref(localStorage.getItem(AUTH_KEY) === '1')
+const storage = typeof localStorage === 'undefined' ? null : localStorage
+let sessionCheck
 
-export const currentUsername = ref(localStorage.getItem(USERNAME_KEY) || '')
+export const isAuthenticated = ref(storage?.getItem(AUTH_KEY) === '1')
 
-export function setAuth(username) {
-  localStorage.setItem(AUTH_KEY, '1')
-  localStorage.setItem(USERNAME_KEY, username || '')
+export const currentUsername = ref(storage?.getItem(USERNAME_KEY) || '')
+
+// 新页面用服务端确认的会话恢复登录。同一次导航共用请求，短时断网后允许重试。
+export function restoreAuth() {
+  if (sessionCheck) return sessionCheck
+  const check = getSession().then((session) => {
+    if (sessionCheck === check && session?.userId) setAuth(session)
+  }).catch((error) => {
+    if (sessionCheck !== check) return
+    if (error.response?.status === 401) clearAuth()
+    else sessionCheck = undefined
+  })
+  sessionCheck = check
+  return check
+}
+
+export function setAuth({ username, userId, requiresKey }) {
+  storage?.setItem(AUTH_KEY, '1')
+  storage?.setItem(USERNAME_KEY, username || '')
   currentUsername.value = username || ''
+  setBrowserKeyAccount(requiresKey ? userId : '')
   isAuthenticated.value = true
+  sessionCheck = Promise.resolve()
 }
 
 // setAuth 的撤销出口：登出时调用
 export function clearAuth() {
-  localStorage.removeItem(AUTH_KEY)
-  localStorage.removeItem(USERNAME_KEY)
+  storage?.removeItem(AUTH_KEY)
+  storage?.removeItem(USERNAME_KEY)
   currentUsername.value = ''
+  setBrowserKeyAccount('')
   isAuthenticated.value = false
+  sessionCheck = undefined
 }

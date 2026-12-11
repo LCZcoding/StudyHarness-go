@@ -1,0 +1,141 @@
+name: Deploy StudyHarness to Azure
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Verify the Azure connection without restarting StudyHarness
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+concurrency:
+  group: studyharness-azure-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'LCZcoding/StudyHarness-go' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    if: >-
+      ${{ !cancelled() &&
+        ((github.event_name == 'workflow_dispatch' && needs.checks.result == 'success' && !inputs.verify_only) ||
+         (github.event_name == 'workflow_run' && vars.STUDYHARNESS_AUTO_DEPLOY == 'true' &&
+          github.repository == 'LCZcoding/StudyHarness-go' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'success')) }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ai-agent-frontend/package-lock.json
+      - name: Build Linux amd64 release
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          release_dir="$RUNNER_TEMP/studyharness"
+          mkdir -p "$release_dir"
+          go build -trimpath -o "$release_dir/studyharness" ./cmd/studyharness
+          npm ci --prefix ai-agent-frontend
+          npm run build --prefix ai-agent-frontend -- --outDir "$release_dir/web"
+          tar -czf "$RUNNER_TEMP/studyharness.tar.gz" -C "$release_dir" studyharness web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: studyharness-linux-amd64
+          path: ${{ runner.temp }}/studyharness.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  deploy:
+    if: >-
+      ${{ !cancelled() &&
+         (needs.package.result == 'success' ||
+          (github.event_name == 'workflow_dispatch' && inputs.verify_only && needs.checks.result == 'success')) }}
+    needs: [checks, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment: studyharness-production
+    steps:
+      - name: Confirm the tested revision is still on main
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" == "$RELEASE_SHA" ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'main advanced while this release was queued.'
+          fi
+      - uses: actions/download-artifact@v8
+        if: ${{ steps.revision.outputs.publish == 'true' && !inputs.verify_only }}
+        with:
+          name: studyharness-linux-amd64
+          path: release
+      - name: Verify or deploy over SSH
+        if: steps.revision.outputs.publish == 'true'
+        env:
+          SSH_HOST: ${{ vars.STUDYHARNESS_SSH_HOST }}
+          SSH_PORT: ${{ vars.STUDYHARNESS_SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.STUDYHARNESS_SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.STUDYHARNESS_SSH_PRIVATE_KEY }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          if [[ -z "$SSH_HOST" || -z "$SSH_KNOWN_HOSTS" || -z "$SSH_PRIVATE_KEY" ]]; then
+            echo 'Configure the SSH variables and secret in studyharness-production.' >&2
+            exit 1
+          fi
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          connection=(
+            -F /dev/null -T -i "$ssh_dir/key" -p "${SSH_PORT:-22}" -l studyharness-deploy
+            -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=2
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+          )
+          if [[ "$VERIFY_ONLY" == true ]]; then
+            ssh "${connection[@]}" -- "$SSH_HOST" verify
+          else
+            archive=release/studyharness.tar.gz
+            checksum=$(sha256sum "$archive")
+            ssh "${connection[@]}" -- "$SSH_HOST" "deploy $RELEASE_SHA ${checksum%% *}" < "$archive"
+          fi
+      - name: Check public HTTPS
+        if: steps.revision.outputs.publish == 'true'
+        run: |
+          result=$(curl -fsS --retry 4 --retry-delay 2 --max-time 8 https://study.lichangzhuo.xyz/api/health)
+          [[ "$result" == ok ]]

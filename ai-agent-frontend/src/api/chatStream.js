@@ -1,3 +1,5 @@
+import { openBrowserModel } from './browserKey.js'
+
 /**
  * POST /api/ai/chat/stream 的流式读取（事件版）。
  *
@@ -28,15 +30,19 @@ export async function streamChat({
   onError, // 网络/解码/HTTP 错误
   signal // 用于中途取消（AbortController）
 }) {
+  let browser
   try {
     /**
      * 这里故意不用 request.js 那个 axios 实例——axios 的响应拦截器是`(response) => response.data`，
      * 它会等整个响应体到齐才给你结果，流式效果直接被抹平。
      * 而 axios 实例的`baseURL: '/api'` 也不会作用到`fetch` 上，所以`/api` 前缀得自己写。
      */
+    browser = await openBrowserModel(signal)
+    const headers = { 'Content-Type': 'application/json' }
+    if (browser) headers['X-Study-Browser-Model'] = browser.id
     const res = await fetch('/api/ai/chat/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ conversationId, message, useRag, useTools, asNote }),
       credentials: 'include', // 跨域仍带cookie
       signal
@@ -82,6 +88,8 @@ export async function streamChat({
     // 用户主动取消不是错误，静默收场
     if (e.name === 'AbortError') return
     onError?.(e)
+  } finally {
+    browser?.close()
   }
 }
 

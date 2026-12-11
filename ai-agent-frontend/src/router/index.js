@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import AppShell from '../components/AppShell.vue'
-import { isAuthenticated } from '../stores/auth.js'
+import { isAuthenticated, restoreAuth } from '../stores/auth.js'
 
 const routes = [
   {
@@ -81,6 +81,12 @@ const routes = [
         name: 'progress',
         component: () => import('../views/ProgressView.vue'),
         meta: { requiresAuth: true }
+      },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('../views/SettingsView.vue'),
+        meta: { requiresAuth: true }
       }
     ]
   }
@@ -93,7 +99,8 @@ const router = createRouter({
 })
 
 // 全局前置守卫：目标路由标了 requiresAuth 且未登录 → 转去 /login
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
+  if (to.meta.requiresAuth || to.name === 'home') await restoreAuth()
   if (to.meta.requiresAuth && !isAuthenticated.value) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }

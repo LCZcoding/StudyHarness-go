@@ -2,7 +2,6 @@ package platform
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -10,115 +9,27 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
 )
 
-const sessionCookie = "JSESSIONID"
-const sessionIdle = 30 * time.Minute
-
 type App struct {
-	DB            *sql.DB
-	AI            *Client
-	HistoryChars  int
-	VectorEnabled bool
-	TavilyKey     string
-	SecureCookies bool
+	DB                 *sql.DB
+	AI                 *Client
+	DeepSeekKeys       *DeepSeekKeys
+	HistoryChars       int
+	VectorEnabled      bool
+	TavilyKey          string
+	PDFFont            string
+	SecureCookies      bool
+	HTTPSProxyIP       netip.Addr
+	RegistrationClosed bool
 
-	sessionMu   sync.Mutex
-	sessions    map[string]session
-	lastCleanup time.Time
-}
-
-type session struct {
-	userID  string
-	expires time.Time
-}
-
-// SignIn 轮换当前浏览器的会话令牌，并通过 HttpOnly Cookie 返回新令牌。
-// 当前会话存放在进程内，浏览器提交令牌后由服务端检查用户身份和闲置期限。
-func (a *App) SignIn(w http.ResponseWriter, r *http.Request, userID string) {
-	token := hex.EncodeToString(randBytes(32))
-	now := time.Now()
-	a.sessionMu.Lock()
-	if a.sessions == nil {
-		a.sessions = make(map[string]session)
-	}
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		delete(a.sessions, cookie.Value)
-	}
-	if now.Sub(a.lastCleanup) >= time.Minute {
-		for key, current := range a.sessions {
-			if !now.Before(current.expires) {
-				delete(a.sessions, key)
-			}
-		}
-		a.lastCleanup = now
-	}
-	a.sessions[token] = session{userID: userID, expires: now.Add(sessionIdle)}
-	a.sessionMu.Unlock()
-
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/api",
-		HttpOnly: true, Secure: a.SecureCookies, SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func randBytes(size int) []byte {
-	value := make([]byte, size)
-	rand.Read(value)
-	return value
-}
-
-// SignOut 移除服务端会话，并通知浏览器清除已识别的会话 Cookie。
-func (a *App) SignOut(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return
-	}
-	a.sessionMu.Lock()
-	_, exists := a.sessions[cookie.Value]
-	delete(a.sessions, cookie.Value)
-	a.sessionMu.Unlock()
-	if exists {
-		http.SetCookie(w, &http.Cookie{
-			Name: sessionCookie, Path: "/api", MaxAge: -1,
-			HttpOnly: true, Secure: a.SecureCookies, SameSite: http.SameSiteLaxMode,
-		})
-	}
-}
-
-// User 读取当前用户身份。会话无效时直接返回统一的 401 JSON 响应。
-func (a *App) User(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if userID := a.UserID(r); userID != "" {
-		return userID, true
-	}
-	Error(w, http.StatusUnauthorized, "未登录")
-	return "", false
-}
-
-// UserID 只认服务端保存的会话。命中时延长服务端闲置期限，过期时移除会话。
-// 读取、续期与登出共用互斥锁，使并发请求对同一个令牌的操作按顺序生效。
-func (a *App) UserID(r *http.Request) string {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		now := time.Now()
-		a.sessionMu.Lock()
-		current, ok := a.sessions[cookie.Value]
-		valid := ok && now.Before(current.expires)
-		if valid {
-			current.expires = now.Add(sessionIdle)
-			a.sessions[cookie.Value] = current
-		} else if ok {
-			delete(a.sessions, cookie.Value)
-		}
-		a.sessionMu.Unlock()
-		if valid {
-			return current.userID
-		}
-	}
-	return ""
+	sessionMu sync.Mutex
+	sessions  map[string]*session
 }
 
 func JSON(w http.ResponseWriter, status int, body any) {
@@ -178,7 +89,11 @@ func (a *App) Complete(ctx context.Context, userID, scene, system, prompt string
 	if system != "" {
 		messages = append([]Message{{Role: "system", Content: system}}, messages...)
 	}
-	response, err := a.AI.Complete(ctx, Request{Messages: messages})
+	client, err := a.ModelClient(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	response, err := client.Complete(ctx, Request{Messages: messages})
 	a.Record(ctx, userID, scene, start, response, err)
 	return response.Text, err
 }

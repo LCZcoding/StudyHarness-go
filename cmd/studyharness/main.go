@@ -9,10 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 	"syscall"
-	"time"
 
 	dbschema "github.com/LCZcoding/StudyHarness-go/db"
 	"github.com/LCZcoding/StudyHarness-go/internal/materials"
@@ -31,52 +28,46 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		return errors.New("DATABASE_URL is required")
-	}
-	initDB, err := envBool("STUDY_INIT_DB", true)
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
-	}
-	vector, err := envBool("STUDY_PGVECTOR_ENABLED", true)
-	if err != nil {
-		return err
-	}
-	secureCookies, err := envBool("STUDY_SECURE_COOKIES", false)
-	if err != nil {
-		return err
-	}
-	historyChars, err := strconv.Atoi(env("STUDY_HISTORY_CHARS", "8000"))
-	if err != nil || historyChars < 1 {
-		return errors.New("STUDY_HISTORY_CHARS must be a positive integer")
 	}
 
-	database, err := sql.Open("postgres", dsn)
+	database, err := sql.Open("postgres", cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
-	database.SetMaxOpenConns(16)
-	database.SetMaxIdleConns(8)
-	database.SetConnMaxIdleTime(5 * time.Minute)
+	database.SetMaxOpenConns(dbMaxOpenConns)
+	database.SetMaxIdleConns(dbMaxIdleConns)
+	database.SetConnMaxIdleTime(dbConnMaxIdleTime)
 
 	app := &platform.App{
-		DB: database, AI: configureAI(), TavilyKey: os.Getenv("TAVILY_API_KEY"),
-		HistoryChars: historyChars, VectorEnabled: vector, SecureCookies: secureCookies,
+		DB:                 database,
+		AI:                 &cfg.AI,
+		HistoryChars:       cfg.HistoryChars,
+		VectorEnabled:      cfg.VectorEnabled,
+		TavilyKey:          cfg.TavilyKey,
+		PDFFont:            cfg.PDFFont,
+		SecureCookies:      cfg.SecureCookies,
+		HTTPSProxyIP:       cfg.HTTPSProxyIP,
+		RegistrationClosed: !cfg.RegistrationEnabled,
 	}
-	if err := initialize(ctx, app, initDB); err != nil {
+	if cfg.DeepSeekBYOK {
+		app.DeepSeekKeys = platform.NewDeepSeekKeys(nil)
+	}
+	if err := initialize(ctx, app, cfg.InitDB); err != nil {
 		return err
 	}
+	go app.RunSessionCleanup(ctx)
 
-	router := newRouter(app, env("STUDY_FRONTEND_DIR", "ai-agent-frontend/dist"),
-		env("STUDY_DATA_DIR", "data"), os.Getenv("STUDY_IMAGES_MCP_URL"))
+	router := newRouter(app, cfg.FrontendDir, cfg.DataDir, cfg.ImagesMCPURL)
 	server := &http.Server{
-		Addr:              env("STUDY_ADDR", ":"+env("PORT", "8123")),
-		Handler:           cors(router, env("STUDY_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       90 * time.Second,
+		Addr:              cfg.Addr,
+		Handler:           cors(router, cfg.CORSOrigins),
+		ReadHeaderTimeout: httpReadHeaderTimeout,
+		ReadTimeout:       httpReadTimeout,
+		IdleTimeout:       httpIdleTimeout,
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -90,43 +81,38 @@ func run() error {
 		}
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		shutdown, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}
 }
 
-func configureAI() *platform.Client {
-	dashScopeURL := env("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
-	dashScopeKey := os.Getenv("DASHSCOPE_API_KEY")
-	chatURL, chatKey, chatModel := dashScopeURL, dashScopeKey, "qwen-plus"
-	if key := os.Getenv("DEEPSEEK_API_KEY"); key != "" {
-		chatURL, chatKey, chatModel = "https://api.deepseek.com/v1", key, "deepseek-chat"
-	}
-	chatURL = env("AI_BASE_URL", chatURL)
-	chatKey = env("AI_API_KEY", chatKey)
-	embURL := env("AI_EMBEDDING_BASE_URL", dashScopeURL)
-	embKey := env("AI_EMBEDDING_API_KEY", dashScopeKey)
-	if os.Getenv("AI_BASE_URL") != "" && os.Getenv("AI_EMBEDDING_BASE_URL") == "" && dashScopeKey == "" {
-		embURL, embKey = chatURL, chatKey
-	}
-	return &platform.Client{
-		BaseURL: chatURL, APIKey: chatKey, Model: env("AI_CHAT_MODEL", chatModel),
-		EmbeddingURL: embURL, EmbeddingKey: embKey,
-		EmbeddingModel: env("AI_EMBEDDING_MODEL", "text-embedding-v3"), EmbeddingDims: 1024,
-	}
-}
-
 func initialize(ctx context.Context, app *platform.App, initDB bool) error {
-	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	startup, cancel := context.WithTimeout(ctx, dbStartupTimeout)
 	defer cancel()
 	if err := app.DB.PingContext(startup); err != nil {
 		return fmt.Errorf("connect PostgreSQL: %w", err)
 	}
 	if initDB {
-		// 内置 schema 用于初始化空库。已有数据的库要先按版本执行独立迁移脚本。
+		// 全量 schema 用于空库。旧库的列和约束由对应版本迁移脚本升级。
 		if _, err := app.DB.ExecContext(startup, dbschema.Schema); err != nil {
 			return fmt.Errorf("initialize database schema: %w", err)
+		}
+		var needsV4 bool
+		err := app.DB.QueryRowContext(startup, `SELECT NOT EXISTS (
+			SELECT 1 FROM pg_attribute WHERE attrelid='t_knowledge_item'::regclass
+			  AND attname='document_id' AND NOT attisdropped
+		)`).Scan(&needsV4)
+		if err != nil {
+			return fmt.Errorf("check study document schema: %w", err)
+		}
+		if needsV4 {
+			if _, err := app.DB.ExecContext(startup, dbschema.MigrationV3); err != nil {
+				return fmt.Errorf("migrate study schema to V3: %w", err)
+			}
+			if _, err := app.DB.ExecContext(startup, dbschema.MigrationV4); err != nil {
+				return fmt.Errorf("migrate study schema to V4: %w", err)
+			}
 		}
 	}
 	if initDB && app.VectorEnabled {
@@ -135,23 +121,4 @@ func initialize(ctx context.Context, app *platform.App, initDB bool) error {
 		}
 	}
 	return nil
-}
-
-func env(name, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
-		return value
-	}
-	return fallback
-}
-
-func envBool(name string, fallback bool) (bool, error) {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return fallback, nil
-	}
-	value, err := strconv.ParseBool(raw)
-	if err != nil {
-		return false, fmt.Errorf("%s must be true or false", name)
-	}
-	return value, nil
 }

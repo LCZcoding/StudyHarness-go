@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LCZcoding/StudyHarness-go/internal/configenv"
 	"github.com/LCZcoding/StudyHarness-go/internal/imagesmcp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -29,7 +30,11 @@ func main() {
 }
 
 func run(ctx context.Context, transport, addr string) error {
-	server := imagesmcp.NewServer(os.Getenv("UNSPLASH_ACCESS_KEY"))
+	local, err := configenv.Load(".env")
+	if err != nil {
+		return err
+	}
+	server := imagesmcp.NewServer(local.Get("UNSPLASH_ACCESS_KEY"))
 	switch transport {
 	case "stdio":
 		if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {

@@ -27,7 +27,7 @@ func openToolRoot(base, userID string) (*os.Root, error) {
 	return os.OpenRoot(dir)
 }
 
-func localTools(root *os.Root) []platform.Tool {
+func localTools(root *os.Root, fontPath string) []platform.Tool {
 	name := platform.StringToolParam("File name within the agent workspace")
 	body := platform.StringToolParam("Text content")
 	return []platform.Tool{{
@@ -109,7 +109,7 @@ func localTools(root *os.Root) []platform.Tool {
 			if err != nil {
 				return "", err
 			}
-			return generatePDF(root, path, args.Content, args.ImagePaths)
+			return generatePDF(root, path, args.Content, args.ImagePaths, fontPath)
 		},
 	}}
 }
@@ -149,12 +149,12 @@ func writeLocal(root *os.Root, path string, data []byte) error {
 	return root.WriteFile(path, data, 0600)
 }
 
-func generatePDF(root *os.Root, path, content string, images []string) (string, error) {
+func generatePDF(root *os.Root, path, content string, images []string, fontPath string) (string, error) {
 	if len(content) > 256<<10 || len(images) > 20 {
 		return "", errors.New("PDF input exceeds the size limit")
 	}
 	doc := fpdf.New("P", "mm", "A4", "")
-	if font := pdfFont(); font != "" {
+	if font := pdfFont(fontPath); font != "" {
 		data, err := os.ReadFile(font)
 		if err != nil {
 			return "", err
@@ -223,8 +223,8 @@ func generatePDF(root *os.Root, path, content string, images []string) (string, 
 	return result, nil
 }
 
-func pdfFont() string {
-	if custom := os.Getenv("STUDY_PDF_FONT"); custom != "" {
+func pdfFont(custom string) string {
+	if custom != "" {
 		return custom
 	}
 	for _, path := range []string{

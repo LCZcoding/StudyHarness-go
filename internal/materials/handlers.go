@@ -39,11 +39,13 @@ type sectionItem struct {
 }
 
 type createResponse struct {
-	DocTitle string        `json:"docTitle"`
-	Sections []sectionView `json:"sections"`
+	DocumentID string        `json:"documentId"`
+	DocTitle   string        `json:"docTitle"`
+	Sections   []sectionView `json:"sections"`
 }
 
 type documentView struct {
+	DocumentID   string        `json:"documentId,omitempty"`
 	DocTitle     string        `json:"docTitle"`
 	SectionCount int           `json:"sectionCount"`
 	PassedCount  int           `json:"passedCount"`
@@ -52,6 +54,7 @@ type documentView struct {
 
 type sectionDetail struct {
 	KnowledgeItemID string `json:"knowledgeItemId"`
+	DocumentID      string `json:"documentId,omitempty"`
 	DocTitle        string `json:"docTitle"`
 	SectionNo       int    `json:"sectionNo"`
 	Title           string `json:"title"`
@@ -164,6 +167,8 @@ func defaultTitle(filename string) string {
 }
 
 const duplicateTitleQuery = `select exists (
+	select 1 from t_knowledge_document where user_id = $1 and title = $2
+	union all
 	select 1 from t_knowledge_item where user_id = $1 and coalesce(doc_title, title) = $2
 )`
 
@@ -190,7 +195,8 @@ func (c controller) saveDocument(w http.ResponseWriter, ctx context.Context, use
 			return
 		}
 	}
-	if err := c.insertDocument(ctx, userID, title, source, sections, views); err != nil {
+	documentID, err := c.insertDocument(ctx, userID, title, source, sections, views)
+	if err != nil {
 		if errors.Is(err, errDuplicateTitle) {
 			platform.Error(w, http.StatusBadRequest, err.Error())
 		} else {
@@ -207,7 +213,7 @@ func (c controller) saveDocument(w http.ResponseWriter, ctx context.Context, use
 		}
 	}
 	w.Header().Set("Location", "/knowledge-items/"+views[0].KnowledgeItemID)
-	platform.JSON(w, http.StatusCreated, createResponse{DocTitle: title, Sections: views})
+	platform.JSON(w, http.StatusCreated, createResponse{DocumentID: documentID, DocTitle: title, Sections: views})
 }
 
 func (c controller) summarize(ctx context.Context, userID, text string) *string {
@@ -223,35 +229,45 @@ func (c controller) summarize(ctx context.Context, userID, text string) *string 
 	return &summary
 }
 
-func (c controller) insertDocument(ctx context.Context, userID, title string, source *string, sections []section, views []sectionView) error {
+func (c controller) insertDocument(ctx context.Context, userID, title string, source *string, sections []section, views []sectionView) (string, error) {
 	tx, err := c.app.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	// 同一个用户并发导入同名资料时，事务锁让查重与写入按顺序执行。
 	// 章节在同一个事务内全部提交，避免保存失败后留下半份资料。
 	if _, err := tx.ExecContext(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "material:"+userID+":"+title); err != nil {
-		return err
+		return "", err
 	}
 	var exists bool
 	if err := tx.QueryRowContext(ctx, duplicateTitleQuery, userID, title).Scan(&exists); err != nil {
-		return err
+		return "", err
 	}
 	if exists {
-		return errDuplicateTitle
+		return "", errDuplicateTitle
+	}
+	var documentID string
+	err = tx.QueryRowContext(ctx, `
+		insert into t_knowledge_document (user_id, title) values ($1, $2)
+		on conflict (user_id, title) do nothing returning id::text`, userID, title).Scan(&documentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errDuplicateTitle
+	}
+	if err != nil {
+		return "", err
 	}
 	for i, section := range sections {
 		view := &views[i]
 		if err := tx.QueryRowContext(ctx, `
-			insert into t_knowledge_item (user_id, doc_title, section_no, title, source_url, content, summary)
-			values ($1,$2,$3,$4,$5,$6,$7) returning id::text`,
-			userID, title, view.SectionNo, section.title, source, section.content, view.Summary,
+			insert into t_knowledge_item (user_id, doc_title, section_no, title, source_url, content, summary, document_id)
+			values ($1,$2,$3,$4,$5,$6,$7,$8) returning id::text`,
+			userID, title, view.SectionNo, section.title, source, section.content, view.Summary, documentID,
 		).Scan(&view.KnowledgeItemID); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return tx.Commit()
+	return documentID, tx.Commit()
 }
 
 func (c controller) list(w http.ResponseWriter, r *http.Request) {
@@ -271,7 +287,7 @@ func (c controller) list(w http.ResponseWriter, r *http.Request) {
 			  from t_test_record tr join quiz q on q.question_id = tr.question_id
 			 order by tr.question_id, tr.id desc
 		)
-		select ki.id::text, coalesce(ki.doc_title, ki.title) as doc_title,
+		select ki.id::text, coalesce(ki.document_id::text, ''), coalesce(ki.doc_title, ki.title) as doc_title,
 		       coalesce(ki.section_no, 1) as section_no, ki.title, ki.summary,
 		       length(ki.content), count(qz.question_id), count(l.question_id),
 		       coalesce(bool_and(l.verdict = 'PASS'), false)
@@ -290,15 +306,15 @@ func (c controller) list(w http.ResponseWriter, r *http.Request) {
 	documents := make([]documentView, 0)
 	for rows.Next() {
 		var item sectionItem
-		var title string
+		var title, documentID string
 		var quizCount, answered int64
 		var passed bool
-		if err := rows.Scan(&item.KnowledgeItemID, &title, &item.SectionNo, &item.Title, &item.Summary, &item.Chars, &quizCount, &answered, &passed); err != nil {
+		if err := rows.Scan(&item.KnowledgeItemID, &documentID, &title, &item.SectionNo, &item.Title, &item.Summary, &item.Chars, &quizCount, &answered, &passed); err != nil {
 			platform.InternalError(w, err)
 			return
 		}
 		if len(documents) == 0 || documents[len(documents)-1].DocTitle != title {
-			documents = append(documents, documentView{DocTitle: title})
+			documents = append(documents, documentView{DocumentID: documentID, DocTitle: title})
 		}
 		document := &documents[len(documents)-1]
 		switch {
@@ -332,9 +348,9 @@ func (c controller) detail(w http.ResponseWriter, r *http.Request) {
 	}
 	var item sectionDetail
 	err := c.app.DB.QueryRowContext(r.Context(), `
-		select id::text, coalesce(doc_title, title), coalesce(section_no, 1), title, content
+		select id::text, coalesce(document_id::text, ''), coalesce(doc_title, title), coalesce(section_no, 1), title, content
 		from t_knowledge_item where id = $1 and user_id = $2`, id, userID,
-	).Scan(&item.KnowledgeItemID, &item.DocTitle, &item.SectionNo, &item.Title, &item.Content)
+	).Scan(&item.KnowledgeItemID, &item.DocumentID, &item.DocTitle, &item.SectionNo, &item.Title, &item.Content)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		platform.Error(w, http.StatusForbidden, "资料不存在或无权访问")

@@ -52,6 +52,10 @@ func respond(w http.ResponseWriter, result any, err error) {
 		platform.Error(w, clientErr.status, clientErr.message)
 		return
 	}
+	if status, message, ok := platform.ModelAccessError(err); ok {
+		platform.Error(w, status, message)
+		return
+	}
 	platform.InternalError(w, err)
 }
 
