@@ -23,6 +23,7 @@ type App struct {
 	HistoryChars  int
 	VectorEnabled bool
 	TavilyKey     string
+	PDFFont       string
 	SecureCookies bool
 	HTTPSProxyIP  netip.Addr
 

@@ -32,7 +32,7 @@
         />
         <p id="deepseek-key-help" class="help">
           {{ storageMode === 'session'
-            ? '你的 Key 会发送给 StudyHarness 后端，用于代你调用 DeepSeek。费用计入你的 DeepSeek 账户。'
+            ? '你的 Key 会发送给 StudyHarness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
             : 'Key 保存在当前浏览器，只发给 DeepSeek。费用计入你的 DeepSeek 账户。' }}
         </p>
         <p v-if="configuration.expiresAt" class="help">本机 Key 将于 {{ new Date(configuration.expiresAt).toLocaleString() }} 过期。</p>
@@ -41,7 +41,7 @@
           <legend>保存方式</legend>
           <label class="option">
             <input v-model="storageMode" type="radio" name="key-storage" value="session" />
-            <span>仅本次会话使用
+            <span>仅本次会话使用(推荐)
               <small>刷新后可用。登出、会话闲置过期、清除或服务重启后需重新填写。</small>
             </span>
           </label>

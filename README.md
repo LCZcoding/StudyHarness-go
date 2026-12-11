@@ -11,12 +11,12 @@ StudyHarness 是一个以引导式对话和费曼自测为主的学习工具。�
 
 需要 Go 1.25+、Node.js 22+ 和 PostgreSQL 16+。默认使用账号自带的 DeepSeek API Key，资料向量检索默认关闭。以下命令在仓库根目录执行。
 
-有现成的 PostgreSQL 可以直接使用，也可以启动本地开发库。
+首次运行时把模板复制为 `.env`。模板中的连接串对应下面的本地 PostgreSQL 容器。已有开发库时，在 `.env` 中填写它的连接串即可。
 
 ```powershell
 docker run --name studyharness-db -d -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=local-dev -e POSTGRES_DB=ai_agent_study postgres:16
 
-$env:DATABASE_URL = 'postgres://postgres:local-dev@127.0.0.1:5432/ai_agent_study?sslmode=disable'
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 go run ./cmd/studyharness
 ```
 
@@ -42,26 +42,31 @@ Go 版沿用原 PostgreSQL 表、ID 和 BCrypt 密码散列。切换前备份数
 
 ## 配置
 
+StudyHarness 和图片 MCP 启动时都会读取当前工作目录下的 `.env`。进程里已设置的同名环境变量优先，包括显式设置的空值。部署时可以照常由平台设置环境变量，`.env` 是可选的。[配置模板](.env.example) 可以提交到 Git，本地 `.env` 已在 Git 忽略规则里。
+
+`.env` 使用每行一项的 `KEY=VALUE` 格式，注释单独写在以 `#` 开头的行。值可用单引号或双引号包住，值里的 `$` 和反斜杠按原样读取。
+
 - `DATABASE_URL` 为必填的 PostgreSQL 连接串。若数据库已有 V4 业务结构，设 `STUDY_INIT_DB=false` 可跳过启动初始化。
 - `STUDY_DEEPSEEK_BYOK` 默认开启，用户的模型请求使用自己的 Key 和 `deepseek-flash`。默认的「仅本次会话使用」保存在当前登录会话的服务端内存里，刷新后可用。登出、会话闲置过期、主动清除或服务重启后需要重新填写。
 - 「在此浏览器保存 30 天」按本站和账号保存在浏览器 `localStorage`，从保存时起算，使用时检查过期并清理。用户也可在设置中清除。浏览器直接向 DeepSeek 发送 Key。StudyHarness 通过同源 WebSocket 传递学习功能所需的模型请求体和结果，PostgreSQL 不保存用户 Key。此方式需要浏览器能访问 `https://api.deepseek.com`。旧版独立对话和 LiManus 接口继续使用会话 Key。
 - 本地可以设 `STUDY_DEEPSEEK_BYOK=false` 沿用部署方配置。`DASHSCOPE_API_KEY` 使用百炼，`DEEPSEEK_API_KEY` 使用 DeepSeek，也可通过 `AI_BASE_URL`、`AI_API_KEY`、`AI_CHAT_MODEL` 接入其他 OpenAI 兼容服务。旧联网工具可选配 `TAVILY_API_KEY`。
 - `STUDY_PGVECTOR_ENABLED` 默认关闭，资料仍可导入、阅读和测验。显式启用时需要 pgvector 和部署方的向量服务。用 `AI_EMBEDDING_BASE_URL`、`AI_EMBEDDING_API_KEY`、`AI_EMBEDDING_MODEL` 配置，已有索引需沿用原嵌入模型。
-- `STUDY_ADDR` 默认 `:8123`，可用 `PORT` 覆盖默认端口。独立部署前端时用 `STUDY_CORS_ORIGINS` 配置允许的来源，以逗号分隔。端到端 HTTPS 部署可设 `STUDY_SECURE_COOKIES=true`。
+- 优先使用 `STUDY_ADDR` 指定监听地址，未设置时使用 `PORT`，默认监听 `:8123`。独立部署前端时用 `STUDY_CORS_ORIGINS` 配置允许的来源，以逗号分隔。端到端 HTTPS 部署可设 `STUDY_SECURE_COOKIES=true`。
 - 由反向代理终止 HTTPS 时，将 `STUDY_HTTPS_PROXY_IP` 设为代理连接 Go 时的源 IP。同机 Nginx 可以使用 `127.0.0.1`，并将 `STUDY_ADDR` 设为 `127.0.0.1:8123`、启用 `STUDY_SECURE_COOKIES=true`。在 Nginx 中用 `proxy_set_header X-Forwarded-Proto $scheme;` 覆盖来访的协议头。临时凭据提交路径是 `PUT /api/settings/ai/key`，反代和监控均应跳过记录这条请求的正文。
 - 前端与 `/api/ai/browser-model` 使用同一个 HTTPS 域名。反向代理在这条路径保留前端 `Host`，用 HTTP/1.1 转发 WebSocket `Upgrade` 和 `Connection`，读取超时至少 315 秒。配置了 CSP 时，允许 `connect-src` 访问官方 DeepSeek HTTPS 地址和本站的 `wss://` 地址。
 - `STUDY_HISTORY_CHARS` 默认 `8000`。旧版独立对话和 LiManus 的工作目录可用 `STUDY_DATA_DIR` 调整，默认 `data`。
 
 ### 图片 MCP 与 LiManus
 
+在仓库根目录的 `.env` 中设置 `UNSPLASH_ACCESS_KEY`，然后在同一目录启动图片 MCP。
+
 ```powershell
-$env:UNSPLASH_ACCESS_KEY = '填入 Unsplash Access Key'
 go run ./cmd/images-search-mcp
 # 客户端通过子进程接入时使用 stdio
 go run ./cmd/images-search-mcp -transport stdio
 ```
 
-使用 SSE 时，将后端的 `STUDY_IMAGES_MCP_URL` 设为 `http://127.0.0.1:8127/sse`。LiManus 登录后可以在 `data/agent/<用户 ID>/` 内读写文件、保存下载内容及导出 PDF。中文 PDF 可用 `STUDY_PDF_FONT` 指向 TrueType 字体文件，Windows 默认尝试使用黑体。旧版终端命令执行没有迁移。
+要让 LiManus 通过 SSE 使用图片工具，在同一份 `.env` 中设置 `STUDY_IMAGES_MCP_URL=http://127.0.0.1:8127/sse`。LiManus 登录后可以在 `data/agent/<用户 ID>/` 内读写文件、保存下载内容及导出 PDF。中文 PDF 可用 `STUDY_PDF_FONT` 指向 TrueType 字体文件，Windows 默认尝试使用黑体。旧版终端命令执行没有迁移。
 
 ## 构建与测试
 

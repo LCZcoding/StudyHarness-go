@@ -148,7 +148,7 @@ func (h *legacy) manusChat(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("open agent workspace", "error", err)
 		} else {
 			defer root.Close()
-			tools = append(tools, localTools(root)...)
+			tools = append(tools, localTools(root, h.app.PDFFont)...)
 		}
 	}
 	if h.mcpURL != "" {
