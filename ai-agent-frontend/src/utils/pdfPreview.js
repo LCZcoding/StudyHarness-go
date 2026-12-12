@@ -138,7 +138,7 @@ export function createPdfPageReader(pdf, signal) {
       const measure = document.createElement('canvas').getContext('2d')
       let text = ''
       const boxes = []
-      for (const item of items) {
+      for (const [i, item] of items.entries()) {
         if (text.length >= MAX_PREVIEW_TEXT) break
         if (!item.str?.trim()) {
           if (item.hasEOL && text) text += '\n'
@@ -149,7 +149,10 @@ export function createPdfPageReader(pdf, signal) {
         const transform = Util.transform(viewport.transform, item.transform)
         const band = textBand(measure, styles[item.fontName], transform, value, viewport.height)
         const start = text.length
-        text += value + (item.hasEOL ? '\n' : ' ')
+        // PDF.js 可能把连续汉字逐字拆开。仅省略片段间人为补的空格，
+        // 保留原文空白与换行，并在计算下一个选区偏移前完成拼接。
+        const joinHan = /\p{Script=Han}$/u.test(value) && /^\p{Script=Han}/u.test(items[i + 1]?.str ?? '')
+        text += value + (item.hasEOL ? '\n' : joinHan ? '' : ' ')
         const x = transform[4] / viewport.width
         const width = item.width / viewport.width
         for (const { index, segment } of wordBoundaries?.segment(value) ?? [{ index: 0, segment: value }]) {

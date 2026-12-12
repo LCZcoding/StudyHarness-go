@@ -104,6 +104,24 @@ test('课件预览服务返回 503 时提示检查转换器', async ({ page }) =
   await expect(page.getByRole('progressbar')).toHaveCount(0)
 })
 
+test('逐字拆分的中文保留引用偏移、原文空格和换行', async ({ page }) => {
+  await stubSite(page)
+  await page.goto('/materials')
+  const result = await page.evaluate(async () => {
+    const { createPdfPageReader } = await import('/src/utils/pdfPreview.js')
+    const items = ['降', '维', '算', '法', '主', ' ', '成', '分'].map((str, i) => ({
+      str, hasEOL: i === 3, transform: [10, 0, 0, 10, i * 10, 30], width: 10
+    }))
+    const pdf = { getPage: async () => ({
+      getViewport: () => ({ transform: [1, 0, 0, 1, 0, 0], width: 100, height: 100 }),
+      getTextContent: async () => ({ items, styles: {} })
+    }) }
+    const { text, boxes } = await createPdfPageReader(pdf, new AbortController().signal).textLayer(1)
+    return { text, offsets: boxes.map(box => box.start) }
+  })
+  expect(result).toEqual({ text: '降维算法\n主 成分', offsets: [0, 1, 2, 3, 5, 7, 8] })
+})
+
 test('中文标题的选区覆盖笔画底部，缩放后仍可从底部划词', async ({ page }) => {
   await page.setContent(`<style>@page {size:800px 450px;margin:0}
     body {margin:60px;color:teal;font:bold 88px sans-serif}</style>降维算法`)
