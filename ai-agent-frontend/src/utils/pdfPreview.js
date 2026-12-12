@@ -45,6 +45,28 @@ async function renderPdfPage(pdf, number, signal) {
   }
 }
 
+// PDF 字体描述中的 ascent 可能包含很大的行间留白。横排汉字按基线和
+// 浏览器测得的字形边界定位，保留 PDF 的横向坐标和原始引用偏移。
+function textBand(ctx, style, transform, value, pageHeight) {
+  const em = Math.hypot(transform[2], transform[3])
+  const baseline = transform[5]
+  let above = style?.ascent ?? 0.8
+  let below = 1 - above
+  if (ctx && !style?.vertical && transform[1] === 0 && /\p{Script=Han}/u.test(value)) {
+    ctx.font = `100px ${style?.fontFamily || 'sans-serif'}`
+    const metrics = ctx.measureText(value)
+    const ascent = metrics.actualBoundingBoxAscent / 100
+    const descent = metrics.actualBoundingBoxDescent / 100
+    if (ascent + descent > 0.5 && ascent + descent < 1.3) {
+      above = ascent + 0.04
+      below = descent + 0.04
+    }
+  }
+  const top = Math.max(0, baseline - em * above)
+  const bottom = Math.min(pageHeight, baseline + em * below)
+  return { y: top / pageHeight, height: Math.max(0, bottom - top) / pageHeight }
+}
+
 export function createPdfPageReader(pdf, signal) {
   const previews = new Map()
   let activePage = 0
@@ -113,6 +135,7 @@ export function createPdfPageReader(pdf, signal) {
       const page = await pdf.getPage(number)
       const viewport = page.getViewport({ scale: 1 })
       const { items, styles } = await page.getTextContent()
+      const measure = document.createElement('canvas').getContext('2d')
       let text = ''
       const boxes = []
       for (const item of items) {
@@ -124,19 +147,17 @@ export function createPdfPageReader(pdf, signal) {
         const value = item.str.slice(0, MAX_PREVIEW_TEXT - text.length)
         if (!value) break
         const transform = Util.transform(viewport.transform, item.transform)
-        const height = Math.hypot(transform[2], transform[3])
-        const ascent = styles[item.fontName]?.ascent ?? 0.8
+        const band = textBand(measure, styles[item.fontName], transform, value, viewport.height)
         const start = text.length
         text += value + (item.hasEOL ? '\n' : ' ')
         const x = transform[4] / viewport.width
-        const y = Math.max(0, (transform[5] - height * ascent) / viewport.height)
         const width = item.width / viewport.width
         for (const { index, segment } of wordBoundaries?.segment(value) ?? [{ index: 0, segment: value }]) {
           if (!segment.trim()) continue
           boxes.push({
             start: start + index, end: start + index + segment.length,
-            x: Math.max(0, x + width * index / item.str.length), y,
-            width: width * segment.length / item.str.length, height: height / viewport.height
+            x: Math.max(0, x + width * index / item.str.length),
+            width: width * segment.length / item.str.length, ...band
           })
         }
       }

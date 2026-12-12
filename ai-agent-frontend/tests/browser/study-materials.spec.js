@@ -104,6 +104,52 @@ test('课件预览服务返回 503 时提示检查转换器', async ({ page }) =
   await expect(page.getByRole('progressbar')).toHaveCount(0)
 })
 
+test('中文标题的选区覆盖笔画底部，缩放后仍可从底部划词', async ({ page }) => {
+  await page.setContent(`<style>@page {size:800px 450px;margin:0}
+    body {margin:60px;color:teal;font:bold 88px sans-serif}</style>降维算法`)
+  const data = await page.pdf({ preferCSSPageSize: true })
+  await stubSite(page)
+  await page.route('**/preview-pdf', route => route.fulfill({ body: data, contentType: 'application/pdf' }))
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '打开批注' }).click()
+  await expect(page.getByLabel('可选中的页面文字')).toContainText('降维算法')
+  const canvas = page.locator('.sheet canvas')
+  // 从渲染像素独立测量标题，避免用文字层自己的坐标来验证自己。
+  const ink = await canvas.evaluate(c => {
+    const { width, height } = c
+    const { data } = c.getContext('2d').getImageData(0, 0, width, height)
+    let left = width, top = height, right = 0, bottom = 0
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4] > 100) continue
+        left = Math.min(left, x)
+        right = Math.max(right, x)
+        top = Math.min(top, y)
+        bottom = Math.max(bottom, y)
+      }
+    }
+    return { left: left / width, right: right / width, top: top / height, bottom: bottom / height }
+  })
+  for (const width of [1280, 860]) {
+    await page.setViewportSize({ width, height: 800 })
+    const rect = await canvas.boundingBox()
+    const y = rect.y + rect.height * (ink.bottom - (ink.bottom - ink.top) * 0.05)
+    await page.mouse.move(rect.x + rect.width * ink.left + 4, y)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + rect.width * ink.right - 4, y, { steps: 8 })
+    await page.mouse.up()
+    const highlight = page.locator('.slide-text-highlight').first()
+    await expect(highlight).toBeVisible()
+    const box = await highlight.boundingBox()
+    const tolerance = rect.height * (ink.bottom - ink.top) * 0.13 + 1
+    expect(Math.abs(box.y - rect.y - ink.top * rect.height)).toBeLessThan(tolerance)
+    expect(Math.abs(box.y + box.height - rect.y - ink.bottom * rect.height)).toBeLessThan(tolerance)
+    await page.locator('.slide-ask-trigger').click()
+    await expect(page.locator('.inline-composer .citation')).toHaveText('降维算法')
+    await page.locator('.inline-composer').getByText('取消').click()
+  }
+})
+
 test('原页划词请求带上同页文字和准确偏移', async ({ page }) => {
   await stubSite(page)
   await page.route('**/annotations/ask', route => route.fulfill({ json: {
