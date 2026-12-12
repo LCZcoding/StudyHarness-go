@@ -74,9 +74,11 @@
             <progress aria-label="PDF 下载进度" :value="pdfDownload.total ? pdfDownload.loaded : undefined"
               :max="pdfDownload.total || 1"></progress>
           </div>
-          <p v-else-if="previewLoading" class="notice" role="status">
-            {{ detail.format === 'PDF' ? '正在绘制页面…' : '正在加载页面预览…' }}
-          </p>
+          <div v-else-if="previewLoading" class="notice pdf-download">
+            <span role="status">{{ detail.format === 'PDF' ? '正在绘制页面…' : '正在准备课件预览，首次打开需要转换…' }}</span>
+            <progress aria-label="正在准备页面预览"></progress>
+            <span>已等待 {{ previewSeconds }} 秒</span>
+          </div>
         </div>
       </section>
 
@@ -191,6 +193,7 @@ const pagePreview = ref(null)
 const hasPreview = computed(() => Boolean(pageCanvas.value))
 const previewError = ref('')
 const previewLoading = ref(false)
+const previewSeconds = ref(0)
 const pdfDownload = ref(null)
 const mebibytes = (bytes) => (bytes / (1024 * 1024)).toFixed(1)
 const pdfDownloadLabel = computed(() => {
@@ -334,10 +337,12 @@ watch([id, currentUserId], async ([documentId, userId], _, onCleanup) => {
 watch([() => detail.value?.id, page], ([documentId, number], _, onCleanup) => {
   const controller = new AbortController()
   const { signal } = controller
-  let noticeTimer
+  let noticeTimer, elapsedTimer
+  previewSeconds.value = 0
   onCleanup(() => {
     controller.abort()
     clearTimeout(noticeTimer)
+    clearInterval(elapsedTimer)
   })
   pageCanvas.value = null
   previewError.value = ''
@@ -350,16 +355,27 @@ watch([() => detail.value?.id, page], ([documentId, number], _, onCleanup) => {
   clearChoice()
   if (!documentId) return
   const startPreviewNotice = () => {
+    const started = Date.now()
     noticeTimer = setTimeout(() => { previewLoading.value = true }, PREVIEW_NOTICE_DELAY_MS)
+    elapsedTimer = setInterval(() => { previewSeconds.value = Math.floor((Date.now() - started) / 1000) }, 1000)
   }
   const finishPreview = () => {
     if (signal.aborted) return
     clearTimeout(noticeTimer)
+    clearInterval(elapsedTimer)
     previewLoading.value = false
   }
   const showPreviewError = error => {
     if (!signal.aborted && !redirectOn401(error, router, route)) {
-      previewError.value = error?.status === 503 ? '文档处理繁忙，请稍后重新打开这一页。' : '这一页无法预览。可尝试重新加载文档。'
+      if (detail.value?.format !== 'PDF' && error?.status === 503) {
+        previewError.value = '课件预览服务不可用，请联系管理员检查 LibreOffice Impress。你可以先下载原件。'
+      } else if (error?.status === 504) {
+        previewError.value = '课件预览超时，请稍后重试，或先下载原件。'
+      } else if (error?.status === 422) {
+        previewError.value = '课件转换失败，请检查文件是否完整、加密或过大。'
+      } else {
+        previewError.value = '这一页无法预览。可尝试重新加载文档。'
+      }
     }
   }
   startPreviewNotice()
@@ -426,6 +442,15 @@ async function loadAnnotations() {
 
 function go(number) {
   router.replace({ query: { ...route.query, page: String(number) } })
+}
+
+function selectionContext(text, offset, quote) {
+  let start = Math.max(0, offset - 300)
+  let end = Math.min(text.length, offset + quote.length + 300)
+  // 与选区一样使用 UTF-16 下标，避免截断补充平面汉字和 emoji。
+  if (/[\uDC00-\uDFFF]/.test(text.charAt(start))) start++
+  if (/[\uDC00-\uDFFF]/.test(text.charAt(end))) end--
+  return { start, text: text.slice(start, end) }
 }
 
 function readSelection() {
@@ -592,7 +617,7 @@ async function submit() {
   const documentId = id.value
   const number = page.value
   const showAnswer = inlineQuestion.value
-  const { key, quote, parentId, region } = choice.value
+  const { key, quote, parentId, region, offset } = choice.value
   const prompt = question.value.trim()
   asking.value = true
   askError.value = ''
@@ -600,6 +625,7 @@ async function submit() {
     const image = !parentId && /^p-\d+-v(?:-|$)/.test(key) ? await pagePreview.value?.capture(region) : undefined
     if (id.value !== documentId || page.value !== number) return
     const note = await ask({ targetType: 'DOCUMENT', targetId: documentId, blockKey: key, quote,
+      pageContext: !parentId && Number.isInteger(offset) ? selectionContext(pageText.value, offset, quote) : undefined,
       question: prompt, parentId }, image)
     if (id.value !== documentId) return
     if (page.value === number) {

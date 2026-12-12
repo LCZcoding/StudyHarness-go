@@ -86,6 +86,47 @@ async function stubSite(page) {
   return state
 }
 
+test('课件预览服务返回 503 时提示检查转换器', async ({ page }) => {
+  await stubSite(page)
+  await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, format: 'PPTX' } }))
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  await page.route('**/preview-pdf', async route => {
+    await waiting
+    await route.fulfill({ status: 503 })
+  })
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '打开批注' }).click()
+  await expect(page.getByRole('progressbar', { name: '正在准备页面预览' })).toBeVisible()
+  await expect(page.getByText(/已等待 [1-9]\d* 秒/)).toBeVisible()
+  release()
+  await expect(page.getByRole('alert')).toContainText('LibreOffice Impress')
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+})
+
+test('原页划词请求带上同页文字和准确偏移', async ({ page }) => {
+  await stubSite(page)
+  await page.route('**/annotations/ask', route => route.fulfill({ json: {
+    ...route.request().postDataJSON(), id: 1, answer: '说明'
+  } }))
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '打开批注' }).click()
+  const text = page.getByLabel('可选中的页面文字')
+  await expect(text).toContainText('Study materials')
+  await text.evaluate(el => {
+    const node = Array.from(el.childNodes).find(n => n.textContent.includes('Study materials'))
+    window.getSelection().setBaseAndExtent(node, 6, node, 15)
+    el.dispatchEvent(new Event('pointerup'))
+  })
+  await page.getByText('引用所选文字 →').click()
+  await page.locator('#document-question').fill('什么意思？')
+  const request = page.waitForRequest('**/annotations/ask')
+  await page.getByRole('button', { name: '生成批注' }).click()
+  expect((await request).postDataJSON()).toMatchObject({
+    blockKey: 'p-1-t-6', quote: 'materials', pageContext: { start: 0, text: expect.stringContaining('Study materials') }
+  })
+})
+
 test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服务器原件均不清理缓存', async ({ page }) => {
   const state = await stubSite(page)
   await page.goto('/materials')

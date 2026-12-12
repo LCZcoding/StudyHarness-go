@@ -135,6 +135,8 @@ func (c controller) uploadOriginal(w http.ResponseWriter, r *http.Request) {
 		preview, err = c.documents.convert(ctx, doc.Format, raw)
 		if err != nil {
 			switch {
+			case errors.Is(err, errSlideTimeout):
+				platform.Error(w, http.StatusGatewayTimeout, err.Error())
 			case errors.Is(err, errOfficeMissing):
 				platform.Error(w, http.StatusServiceUnavailable, err.Error())
 			case errors.Is(err, errSlide), errors.Is(err, errPreviewSize):
@@ -250,6 +252,8 @@ func (c controller) previewOriginal(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		platform.Error(w, http.StatusNotFound, "资料不存在或无权访问")
+	case errors.Is(err, errSlideTimeout):
+		platform.Error(w, http.StatusGatewayTimeout, err.Error())
 	case errors.Is(err, errOfficeMissing):
 		platform.Error(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, errSlide), errors.Is(err, errPreviewSize):

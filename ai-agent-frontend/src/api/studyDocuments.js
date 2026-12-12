@@ -16,5 +16,5 @@ export function importStudyDocument(file, folderId) {
   const form = new FormData()
   form.append('file', file)
   if (folderId) form.append('folderId', folderId)
-  return request.post(root, form, { timeout: 120_000 })
+  return request.post(root, form, { timeout: 180_000 })
 }

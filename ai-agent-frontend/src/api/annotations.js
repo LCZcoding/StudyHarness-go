@@ -48,6 +48,10 @@ export const ask = (payload, image) => {
     question: payload.question
   }
   if (payload.parentId != null) body.parentId = payload.parentId
+  if (payload.targetType === 'DOCUMENT' && payload.parentId == null && !image && payload.pageContext) {
+    const { start, text } = payload.pageContext
+    body.pageContext = { start, text }
+  }
   if (image) {
     const form = new FormData()
     form.append('request', new Blob([JSON.stringify(body)], { type: 'application/json' }))

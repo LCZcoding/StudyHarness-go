@@ -33,6 +33,8 @@ func TestStudyDocumentsPostgres(t *testing.T) {
 		}
 		if bytes.Contains(input.Messages[1].Content, []byte("data:image/jpeg;base64,")) {
 			images.Add(1)
+		} else if !bytes.Contains(input.Messages[1].Content, []byte("Algorithm practice")) {
+			t.Error("missing selection context in model request")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"示例：$x^2$"}}],"usage":{"prompt_tokens":12,"completion_tokens":4}}`)
@@ -123,7 +125,10 @@ func TestStudyDocumentsPostgres(t *testing.T) {
 	call("PATCH", documentPath+"/folder", strings.NewReader(`{"folderId":null}`), "application/json", alice, 204)
 
 	annotation := fmt.Sprintf(`{"targetType":"DOCUMENT","targetId":%q,"blockKey":"p-1-t-0","quote":"Algorithm","question":"这里是什么意思？"}`, doc.ID)
+	annotation = strings.Replace(annotation, `"question":`, `"pageContext":{"start":0,"text":"Algorithm practice"},"question":`, 1)
 	call("POST", "/annotations/ask", strings.NewReader(annotation), "application/json", bob, 403)
+	mismatch := strings.Replace(annotation, "p-1-t-0", "p-1-t-1", 1)
+	call("POST", "/annotations/ask", strings.NewReader(mismatch), "application/json", alice, 400)
 	call("POST", "/annotations/ask", strings.NewReader(annotation), "application/json", alice, 200)
 	imageBody, imageContentType := imageAnnotationFixture(t, doc.ID)
 	call("POST", "/annotations/ask", strings.NewReader(imageBody), imageContentType, alice, 200)
