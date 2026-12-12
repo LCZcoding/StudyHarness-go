@@ -1,8 +1,49 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import katex from 'katex'
 
 // 对话区是聊天场景：GFM（表格、删除线、任务列表）够用，breaks 让单个换行也成段落
 marked.setOptions({ gfm: true, breaks: true })
+
+function mathHTML(token, displayMode) {
+  return katex.renderToString(token.expression, {
+    displayMode,
+    throwOnError: false,
+    trust: false,
+    maxExpand: 200,
+    maxSize: 20
+  })
+}
+
+marked.use({
+  extensions: [
+    {
+      name: 'displayMath',
+      level: 'block',
+      start: (source) => source.search(/^(?: {0,3})(?:\$\$|\\\[)/m),
+      tokenizer(source) {
+        const match = /^ {0,3}\$\$([\s\S]+?)\$\$[ \t]*(?:\n|$)/.exec(source) ||
+          /^ {0,3}\\\[([\s\S]+?)\\\][ \t]*(?:\n|$)/.exec(source)
+        if (match?.[1].trim()) {
+          return { type: 'displayMath', raw: match[0], expression: match[1].trim() }
+        }
+      },
+      renderer: (token) => mathHTML(token, true)
+    },
+    {
+      name: 'inlineMath',
+      level: 'inline',
+      start: (source) => source.search(/\$|\\\(/),
+      tokenizer(source) {
+        // 美元定界式内部紧贴定界符，避免把普通价格之间的文本解析为公式。
+        const match = /^\$(?![\s$])((?:[^$\\\n]|\\.)+?)(?<!\s)\$(?![\d$])/.exec(source) ||
+          /^\\\(((?:[^\\\n]|\\(?!\)).)+?)\\\)/.exec(source)
+        if (match) return { type: 'inlineMath', raw: match[0], expression: match[1] }
+      },
+      renderer: (token) => mathHTML(token, false)
+    }
+  ]
+})
 
 // 浏览器里 dompurify 直接给出实例；Node 环境（跑 TC-01 / TC-02 脚本时）导出的只是 factory，
 // 没有 DOM 就没有 sanitize 能力。这里只在有实例时注册 hook，纯分块逻辑在 Node 里照常可测。

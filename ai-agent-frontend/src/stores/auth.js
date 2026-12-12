@@ -17,6 +17,7 @@ let sessionCheck
 export const isAuthenticated = ref(storage?.getItem(AUTH_KEY) === '1')
 
 export const currentUsername = ref(storage?.getItem(USERNAME_KEY) || '')
+export const currentUserId = ref('')
 
 // 新页面用服务端确认的会话恢复登录。同一次导航共用请求，短时断网后允许重试。
 export function restoreAuth() {
@@ -36,6 +37,7 @@ export function setAuth({ username, userId, requiresKey }) {
   storage?.setItem(AUTH_KEY, '1')
   storage?.setItem(USERNAME_KEY, username || '')
   currentUsername.value = username || ''
+  currentUserId.value = userId || ''
   setBrowserKeyAccount(requiresKey ? userId : '')
   isAuthenticated.value = true
   sessionCheck = Promise.resolve()
@@ -46,6 +48,7 @@ export function clearAuth() {
   storage?.removeItem(AUTH_KEY)
   storage?.removeItem(USERNAME_KEY)
   currentUsername.value = ''
+  currentUserId.value = ''
   setBrowserKeyAccount('')
   isAuthenticated.value = false
   sessionCheck = undefined

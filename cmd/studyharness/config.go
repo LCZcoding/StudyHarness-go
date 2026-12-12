@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -35,14 +36,18 @@ type Config struct {
 	HTTPSProxyIP        netip.Addr
 	RegistrationEnabled bool
 	FrontendDir         string
+	AnalyticsAdmin      string
+	FriendName          string
+	FriendURL           string
 
-	DeepSeekBYOK bool
-	AI           platform.Client
-	HistoryChars int
-	TavilyKey    string
-	DataDir      string
-	ImagesMCPURL string
-	PDFFont      string
+	DeepSeekBYOK  bool
+	AI            platform.Client
+	HistoryChars  int
+	TavilyKey     string
+	DataDir       string
+	ImagesMCPURL  string
+	PDFFont       string
+	OfficeCommand string
 }
 
 func loadConfig() (Config, error) {
@@ -85,9 +90,23 @@ func loadConfig() (Config, error) {
 	cfg.Addr = local.Text("STUDY_ADDR", ":"+local.Text("PORT", "8123"))
 	cfg.CORSOrigins = local.Text("STUDY_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 	cfg.FrontendDir = local.Text("STUDY_FRONTEND_DIR", "ai-agent-frontend/dist")
+	cfg.AnalyticsAdmin = strings.TrimSpace(local.Get("STUDY_ANALYTICS_ADMIN"))
+	const notesURL = "https://www.bitfoundrynest.xyz/notes"
+	cfg.FriendURL = local.Text("STUDY_FRIEND_URL", notesURL)
+	if cfg.FriendURL != "" {
+		link, parseErr := url.Parse(cfg.FriendURL)
+		if parseErr != nil || link.Scheme != "https" || link.Hostname() == "" || link.User != nil {
+			return Config{}, errors.New("STUDY_FRIEND_URL 必须是完整的 HTTPS 网址")
+		}
+		cfg.FriendName = local.Text("STUDY_FRIEND_NAME", strings.TrimPrefix(link.Hostname(), "www."))
+		if cfg.FriendURL == notesURL {
+			cfg.FriendName = local.Text("STUDY_FRIEND_NAME", "Notes 学习笔记站")
+		}
+	}
 	cfg.DataDir = local.Text("STUDY_DATA_DIR", "data")
 	cfg.ImagesMCPURL = local.Get("STUDY_IMAGES_MCP_URL")
 	cfg.PDFFont = local.Get("STUDY_PDF_FONT")
+	cfg.OfficeCommand = local.Text("STUDY_SOFFICE", "soffice")
 	cfg.TavilyKey = local.Get("TAVILY_API_KEY")
 	cfg.AI = aiConfig(local)
 	return cfg, nil

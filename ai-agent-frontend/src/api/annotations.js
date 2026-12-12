@@ -39,7 +39,7 @@ export const get = (targetType, targetId) =>
  * 显式挑字段而不是整个 payload 透传：组件里的 children / stale / groupKey 等派生状态
  * 不能混进契约；parentId 只在有值时发送，避免传空值。
  */
-export const ask = (payload) => {
+export const ask = (payload, image) => {
   const body = {
     targetType: payload.targetType,
     targetId: payload.targetId,
@@ -48,7 +48,13 @@ export const ask = (payload) => {
     question: payload.question
   }
   if (payload.parentId != null) body.parentId = payload.parentId
-  return request.post('/annotations/ask', body)
+  if (image) {
+    const form = new FormData()
+    form.append('request', new Blob([JSON.stringify(body)], { type: 'application/json' }))
+    form.append('image', image, 'selection.jpg')
+    return request.post('/annotations/ask', form, { timeout: 90000 })
+  }
+  return request.post('/annotations/ask', body, payload.targetType === 'DOCUMENT' ? { timeout: 90000 } : undefined)
 }
 
 /**

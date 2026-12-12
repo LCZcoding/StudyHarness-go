@@ -66,7 +66,7 @@ func TestMaterialsEndpointsPostgres(t *testing.T) {
 	}
 	app := &platform.App{DB: db}
 	mux := gin.New()
-	Register(mux.Group("/api"), app)
+	Register(mux.Group("/api"), app, t.TempDir())
 	session := func(user string) *http.Cookie {
 		w := httptest.NewRecorder()
 		app.SignIn(w, httptest.NewRequest(http.MethodPost, "/api/auth/login", nil), user)

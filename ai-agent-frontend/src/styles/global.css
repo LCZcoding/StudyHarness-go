@@ -51,3 +51,8 @@ a {
 textarea {
   font-family: inherit;
 }
+.katex-display {
+  max-width: 100%;
+  overflow: auto hidden;
+  padding-block: 0.15em;
+}

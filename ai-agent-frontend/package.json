@@ -6,17 +6,21 @@
   "scripts": {
     "dev": "vite",
     "test": "node scripts/run-checks.mjs",
+    "test:browser": "playwright test",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "axios": "^1.7.7",
     "dompurify": "^3.4.17",
+    "katex": "0.19.1",
     "marked": "^18.1.1",
+    "pdfjs-dist": "5.4.624",
     "vue": "^3.5.12",
     "vue-router": "^4.4.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.58.2",
     "@vitejs/plugin-vue": "^5.1.4",
     "vite": "^5.4.10"
   }

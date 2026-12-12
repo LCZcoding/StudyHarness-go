@@ -19,7 +19,7 @@ func extractDocument(ctx context.Context, filename string, data []byte) (string,
 	var text string
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".md", ".txt":
-		text = string(data)
+		text = strings.TrimPrefix(string(data), "\ufeff")
 		if !utf8.ValidString(text) {
 			text = string([]rune(text))
 		}
@@ -29,10 +29,13 @@ func extractDocument(ctx context.Context, filename string, data []byte) (string,
 		if err != nil {
 			return "", err
 		}
+		if textLength(text) < 100 {
+			return "", errors.New("这个文件没有可提取的文字（PDF 可能是扫描件），请换成文字版或转成 .md")
+		}
 	default:
 		return "", errors.New("只支持 .md / .txt / .pdf")
 	}
-	if textLength(text) < 100 || strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(text) == "" {
 		return "", errors.New("这个文件没有可提取的文字（PDF 可能是扫描件），请换成文字版或转成 .md")
 	}
 	return text, nil

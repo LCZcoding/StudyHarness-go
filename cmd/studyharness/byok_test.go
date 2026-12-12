@@ -243,7 +243,7 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 	server := httptest.NewTLSServer(newRouter(app, t.TempDir(), t.TempDir(), ""))
 	t.Cleanup(server.Close)
 	client := server.Client()
-	call := func(method, path, body string, cookie *http.Cookie, relay string, want int) ([]byte, []*http.Cookie) {
+	call := func(method, path, body string, cookie *http.Cookie, relay string, want int, contentType ...string) ([]byte, []*http.Cookie) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -256,6 +256,9 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 		}
 		if relay != "" {
 			req.Header.Set("X-Study-Browser-Model", relay)
+		}
+		if len(contentType) != 0 {
+			req.Header.Set("Content-Type", contentType[0])
 		}
 		res, err := client.Do(req)
 		if err != nil {
@@ -294,7 +297,22 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 		socket.Close()
 		t.Fatal("cross-origin browser model connection accepted")
 	}
-	for _, stream := range []bool{false, true} {
+	var documentID string
+	if err := db.QueryRow(`INSERT INTO t_study_document (user_id,filename,format,page_count,file_bytes)
+		SELECT id,'browser-model.pdf','PDF',1,'\x25' FROM t_user WHERE username='browser-account' RETURNING id`).Scan(&documentID); err != nil {
+		t.Fatal(err)
+	}
+	imageBody, imageType := imageAnnotationFixture(t, documentID)
+	chat := fmt.Sprintf(`{"conversationId":%q,"message":"浏览器模型"}`, conversation.ConversationID)
+	for _, exercise := range []struct {
+		path, body, contentType string
+		status                  int
+		stream, image           bool
+	}{
+		{"/api/knowledge-items", `{"title":"浏览器笔记","content":"浏览器模型生成摘要。"}`, "application/json", 201, false, false},
+		{"/api/ai/chat/stream", chat, "application/json", 200, true, false},
+		{"/api/annotations/ask", imageBody, imageType, 200, false, true},
+	} {
 		socket, err := connect(server.URL)
 		if err != nil {
 			t.Fatal(err)
@@ -305,7 +323,6 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 		if err := websocket.JSON.Receive(socket, &session); err != nil || session.ID == "" {
 			t.Fatalf("missing relay ID: %v", err)
 		}
-		chat := fmt.Sprintf(`{"conversationId":%q,"message":"浏览器模型"}`, conversation.ConversationID)
 		call("POST", "/api/ai/chat/stream", chat, secondSession[0], session.ID, 502)
 		mockResult := make(chan error, 1)
 		go func() {
@@ -317,12 +334,13 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 				return
 			}
 			if !strings.Contains(string(command.Body), `"model":"deepseek-flash"`) ||
-				!strings.Contains(string(command.Body), fmt.Sprintf(`"stream":%t`, stream)) {
+				!strings.Contains(string(command.Body), fmt.Sprintf(`"stream":%t`, exercise.stream)) ||
+				strings.Contains(string(command.Body), "data:image/jpeg;base64,") != exercise.image {
 				mockResult <- fmt.Errorf("unexpected upstream request: %s", command.Body)
 				return
 			}
 			response := `{"choices":[{"message":{"role":"assistant","content":"浏览器直连"}}]}`
-			if stream {
+			if exercise.stream {
 				response = "data: {\"choices\":[{\"delta\":{\"content\":\"浏览器直连\"}}]}\n\ndata: [DONE]\n\n"
 			}
 			if err := websocket.JSON.Send(socket, map[string]int{"status": 200}); err != nil {
@@ -335,11 +353,7 @@ func TestDeepSeekBrowserModelWithPostgres(t *testing.T) {
 			}
 			mockResult <- websocket.Message.Send(socket, []byte{})
 		}()
-		path, input, status := "/api/knowledge-items", `{"title":"浏览器笔记","content":"浏览器模型生成摘要。"}`, 201
-		if stream {
-			path, input, status = "/api/ai/chat/stream", chat, 200
-		}
-		result, _ := call("POST", path, input, cookie, session.ID, status)
+		result, _ := call("POST", exercise.path, exercise.body, cookie, session.ID, exercise.status, exercise.contentType)
 		if err := <-mockResult; err != nil || !strings.Contains(string(result), "浏览器直连") {
 			t.Fatalf("browser model result: %s, error %v", result, err)
 		}

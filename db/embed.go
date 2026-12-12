@@ -10,3 +10,6 @@ var MigrationV3 string
 
 //go:embed migration-v4.sql
 var MigrationV4 string
+
+//go:embed site-analytics.sql
+var SiteAnalytics string

@@ -59,6 +59,14 @@ StudyHarness 和图片 MCP 启动时都会读取当前工作目录下的 `.env`�
 - 前端与 `/api/ai/browser-model` 使用同一个 HTTPS 域名。反向代理在这条路径保留前端 `Host`，用 HTTP/1.1 转发 WebSocket `Upgrade` 和 `Connection`，读取超时至少 315 秒。配置了 CSP 时，允许 `connect-src` 访问官方 DeepSeek HTTPS 地址和本站的 `wss://` 地址。
 - `STUDY_HISTORY_CHARS` 默认 `8000`。旧版独立对话和 LiManus 的工作目录可用 `STUDY_DATA_DIR` 调整，默认 `data`。
 
+### 原页资料、浏览器缓存和站点设置
+
+- 资料库支持在一级文件夹中整理章节资料和原页文件。PDF、PPT、PPTX 原件单份最多 50 MiB、200 页。PPT 和 PPTX 由服务器上的 LibreOffice Impress 转为 PDF 预览，中文显示取决于服务器安装的字体。用 `STUDY_SOFFICE` 指定可执行文件，默认从 `PATH` 查找 `soffice`。反向代理需允许至少 51 MiB 的请求体以容纳上传表单。
+- 浏览器缓存按账号展示每份 PDF 原件或课件预览的占用。应用只在用户确认清理后删除本地副本，浏览器自己的存储配额仍适用。服务器文档删除后，旧链接失效，浏览器副本可在资料库单独清理。
+- Markdown 正文可以用 `$…$` 或 `\(…\)` 写行内公式，用独立的 `$$…$$` 或 `\[…\]` 写块公式。
+- `STUDY_ANALYTICS_ADMIN` 填写已有账号名后启用 UV/PV。该账号可在设置页查看最近 7 天或 30 天的统计。UV 按浏览器随机标识去重，PV 在访问站点页面时记录。统计按北京时间计算，首次启用后开始记录。使用 `STUDY_INIT_DB=false` 的部署需先执行 [db/site-analytics.sql](db/site-analytics.sql)。
+- 首页友链默认指向 [Notes 学习笔记站](https://www.bitfoundrynest.xyz/notes)，可用 `STUDY_FRIEND_URL` 和 `STUDY_FRIEND_NAME` 更换。
+
 ### 图片 MCP 与 LiManus
 
 在仓库根目录的 `.env` 中设置 `UNSPLASH_ACCESS_KEY`，然后在同一目录启动图片 MCP。
@@ -86,6 +94,8 @@ cd ai-agent-frontend
 npm ci
 npm test
 npm run build
+npx playwright install chromium
+npm run test:browser
 ```
 
 GitHub Actions 在 PR 和推送到 `main` 时执行 Go 构建、测试和检查，并分别运行 PostgreSQL 集成测试与前端检查。`npm test` 会运行 `scripts/verify-*.mjs`。

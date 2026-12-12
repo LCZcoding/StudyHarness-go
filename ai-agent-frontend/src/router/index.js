@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import AppShell from '../components/AppShell.vue'
 import { isAuthenticated, restoreAuth } from '../stores/auth.js'
+import { recordPageView } from '../api/site.js'
 
 const routes = [
   {
@@ -13,6 +14,11 @@ const routes = [
     path: '/login',
     name: 'login',
     component: () => import('../views/LoginView.vue')
+  },
+  {
+    path: '/friends',
+    name: 'friends',
+    component: () => import('../views/FriendsView.vue')
   },
   {
     // 登录后的页面统一套一层「左侧 68px 图标栏 + 右侧页面」，
@@ -55,6 +61,12 @@ const routes = [
         path: 'materials',
         name: 'materials',
         component: () => import('../views/MaterialsView.vue'),
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'materials/document/:documentId',
+        name: 'study-document',
+        component: () => import('../views/StudyDocumentView.vue'),
         meta: { requiresAuth: true }
       },
       {
@@ -104,6 +116,10 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !isAuthenticated.value) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
+})
+
+router.afterEach((to, from, failure) => {
+  if (!failure && to.name && (!from.name || to.path !== from.path)) recordPageView()
 })
 
 export default router

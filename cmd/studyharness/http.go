@@ -26,7 +26,7 @@ func newRouter(app *platform.App, frontendDir, dataDir, imagesMCPURL string) *gi
 	core.Register(api, app)
 	chat.Register(api, app)
 	learning.Register(api, app)
-	materials.Register(api, app)
+	materials.Register(api, app, dataDir)
 	core.RegisterLegacy(api, app, chat.GuidePrompt, dataDir, imagesMCPURL)
 	setupAPIIndex(api)
 
