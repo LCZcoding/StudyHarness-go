@@ -24,9 +24,13 @@ type App struct {
 	VectorEnabled      bool
 	TavilyKey          string
 	PDFFont            string
+	OfficeCommand      string
 	SecureCookies      bool
 	HTTPSProxyIP       netip.Addr
 	RegistrationClosed bool
+	AnalyticsAdmin     string
+	FriendName         string
+	FriendURL          string
 
 	sessionMu sync.Mutex
 	sessions  map[string]*session
@@ -84,8 +88,17 @@ func TextLen(s string) int {
 }
 
 func (a *App) Complete(ctx context.Context, userID, scene, system, prompt string) (string, error) {
+	return a.completeMessage(ctx, userID, scene, system, Message{Role: "user", Content: prompt})
+}
+
+// ExplainImage 沿用当前账号的模型连接，浏览器 Key 仍由浏览器直连 DeepSeek。
+func (a *App) ExplainImage(ctx context.Context, userID, system, prompt, dataURL string) (string, error) {
+	return a.completeMessage(ctx, userID, "ANNOTATION_VISION", system, Message{Role: "user", Content: prompt, ImageURL: dataURL})
+}
+
+func (a *App) completeMessage(ctx context.Context, userID, scene, system string, input Message) (string, error) {
 	start := time.Now()
-	messages := []Message{{Role: "user", Content: prompt}}
+	messages := []Message{input}
 	if system != "" {
 		messages = append([]Message{{Role: "system", Content: system}}, messages...)
 	}

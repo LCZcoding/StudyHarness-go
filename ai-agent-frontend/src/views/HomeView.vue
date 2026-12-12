@@ -4,6 +4,7 @@
       <span class="brand">STUDY HARNESS</span>
       <div class="top-right">
         <span class="tag">应用中心 · APPLICATION HUB</span>
+        <RouterLink to="/friends" class="login-link">友链</RouterLink>
         <!-- 登录态由 stores/auth.js 的 isAuthenticated 显式标记决定，不依赖 Cookie -->
         <template v-if="isAuthenticated">
           <span class="who">{{ currentUsername }}</span>

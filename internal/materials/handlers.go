@@ -23,7 +23,10 @@ const (
 
 var errDuplicateTitle = errors.New("已存在同名文档，请改名后重新上传")
 
-type controller struct{ app *platform.App }
+type controller struct {
+	app       *platform.App
+	documents *documentPreviews
+}
 
 type sectionView struct {
 	KnowledgeItemID string  `json:"knowledgeItemId"`
@@ -46,6 +49,7 @@ type createResponse struct {
 
 type documentView struct {
 	DocumentID   string        `json:"documentId,omitempty"`
+	FolderID     string        `json:"folderId"`
 	DocTitle     string        `json:"docTitle"`
 	SectionCount int           `json:"sectionCount"`
 	PassedCount  int           `json:"passedCount"`
@@ -62,20 +66,36 @@ type sectionDetail struct {
 	Content         string `json:"content"`
 }
 
-// Register 注册章节资料接口。文本粘贴与文件上传共用切章、保存和检索索引逻辑。
-func Register(api *gin.RouterGroup, app *platform.App) {
-	c := controller{app: app}
+// Register 注册资料接口。文本粘贴与文件上传共用切章、保存和检索索引逻辑。
+func Register(api *gin.RouterGroup, app *platform.App, dataDir string) {
+	c := controller{app: app, documents: newDocumentPreviews(dataDir, app.OfficeCommand)}
 	items := api.Group("/knowledge-items")
 	items.POST("", platform.HTTP(c.create))
 	items.POST("/upload", platform.HTTP(c.upload))
 	platform.GET(items, "", c.list)
 	platform.GET(items, "/:knowledgeItemId", c.detail)
+	items.PATCH("/documents/:id/folder", platform.HTTP(c.moveKnowledgeDocument))
+	folders := api.Group("/material-folders")
+	platform.GET(folders, "", c.listFolders)
+	folders.POST("", platform.HTTP(c.createFolder))
+	folders.PATCH("/:id", platform.HTTP(c.renameFolder))
+	documents := api.Group("/study-documents")
+	platform.GET(documents, "", c.listOriginals)
+	documents.POST("", platform.HTTP(c.uploadOriginal))
+	platform.GET(documents, "/:id", c.originalDetail)
+	platform.GET(documents, "/:id/file", c.downloadOriginal)
+	platform.GET(documents, "/:id/preview-pdf", c.previewOriginal)
+	platform.GET(documents, "/:id/pages/:page/text", c.originalPageText)
+	documents.PATCH("/:id/folder", platform.HTTP(c.moveOriginal))
+	documents.DELETE("/:id", platform.HTTP(c.deleteOriginal))
 }
 
 func (c controller) create(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Title   string `json:"title"`
-		Content string `json:"content"`
+		Title          string  `json:"title"`
+		Content        string  `json:"content"`
+		FolderID       string  `json:"folderId"`
+		SourceFilename *string `json:"sourceFilename"`
 	}
 	if !platform.Decode(w, r, &body) {
 		return
@@ -93,9 +113,12 @@ func (c controller) create(w http.ResponseWriter, r *http.Request) {
 	case textLength(body.Content) > maxPasteChars:
 		platform.Error(w, http.StatusBadRequest, "正文最多 20 万字")
 		return
+	case body.SourceFilename != nil && textLength(*body.SourceFilename) > 500:
+		platform.Error(w, http.StatusBadRequest, "文件名过长")
+		return
 	}
 	if userID, ok := c.app.User(w, r); ok {
-		c.saveDocument(w, r.Context(), userID, body.Title, body.Content, nil)
+		c.saveDocument(w, r.Context(), userID, body.Title, body.Content, body.SourceFilename, body.FolderID)
 	}
 }
 
@@ -150,7 +173,7 @@ func (c controller) upload(w http.ResponseWriter, r *http.Request) {
 		platform.Error(w, http.StatusBadRequest, "文档名过长")
 		return
 	}
-	c.saveDocument(w, r.Context(), userID, title, text, &header.Filename)
+	c.saveDocument(w, r.Context(), userID, title, text, &header.Filename, r.FormValue("folderId"))
 }
 
 func defaultTitle(filename string) string {
@@ -172,7 +195,10 @@ const duplicateTitleQuery = `select exists (
 	select 1 from t_knowledge_item where user_id = $1 and coalesce(doc_title, title) = $2
 )`
 
-func (c controller) saveDocument(w http.ResponseWriter, ctx context.Context, userID, title, text string, source *string) {
+func (c controller) saveDocument(w http.ResponseWriter, ctx context.Context, userID, title, text string, source *string, folderID string) {
+	if !c.requireFolder(w, ctx, userID, folderID) {
+		return
+	}
 	var exists bool
 	if err := c.app.DB.QueryRowContext(ctx, duplicateTitleQuery, userID, title).Scan(&exists); err != nil {
 		platform.InternalError(w, err)
@@ -195,7 +221,7 @@ func (c controller) saveDocument(w http.ResponseWriter, ctx context.Context, use
 			return
 		}
 	}
-	documentID, err := c.insertDocument(ctx, userID, title, source, sections, views)
+	documentID, err := c.insertDocument(ctx, userID, title, source, sections, views, folderID)
 	if err != nil {
 		if errors.Is(err, errDuplicateTitle) {
 			platform.Error(w, http.StatusBadRequest, err.Error())
@@ -229,7 +255,7 @@ func (c controller) summarize(ctx context.Context, userID, text string) *string 
 	return &summary
 }
 
-func (c controller) insertDocument(ctx context.Context, userID, title string, source *string, sections []section, views []sectionView) (string, error) {
+func (c controller) insertDocument(ctx context.Context, userID, title string, source *string, sections []section, views []sectionView, folderID string) (string, error) {
 	tx, err := c.app.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -249,8 +275,8 @@ func (c controller) insertDocument(ctx context.Context, userID, title string, so
 	}
 	var documentID string
 	err = tx.QueryRowContext(ctx, `
-		insert into t_knowledge_document (user_id, title) values ($1, $2)
-		on conflict (user_id, title) do nothing returning id::text`, userID, title).Scan(&documentID)
+		insert into t_knowledge_document (user_id, title, folder_id) values ($1, $2, nullif($3, '')::uuid)
+		on conflict (user_id, title) do nothing returning id::text`, userID, title, folderID).Scan(&documentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", errDuplicateTitle
 	}
@@ -287,17 +313,18 @@ func (c controller) list(w http.ResponseWriter, r *http.Request) {
 			  from t_test_record tr join quiz q on q.question_id = tr.question_id
 			 order by tr.question_id, tr.id desc
 		)
-		select ki.id::text, coalesce(ki.document_id::text, ''), coalesce(ki.doc_title, ki.title) as doc_title,
+		select ki.id::text, coalesce(ki.document_id::text, ''), coalesce(d.folder_id::text, ''), coalesce(ki.doc_title, ki.title) as doc_title,
 		       coalesce(ki.section_no, 1) as section_no, ki.title, ki.summary,
 		       length(ki.content), count(qz.question_id), count(l.question_id),
 		       coalesce(bool_and(l.verdict = 'PASS'), false)
 		  from t_knowledge_item ki
+		  left join t_knowledge_document d on d.id = ki.document_id and d.user_id = ki.user_id
 		  left join quiz qz on qz.knowledge_item_id = ki.id
 		  left join latest l on l.question_id = qz.question_id
 		 where ki.user_id = $1
-		 group by ki.id
-		 order by max(ki.created_at) over (partition by coalesce(ki.doc_title, ki.title)) desc,
-		          doc_title, section_no`, userID)
+		 group by ki.id, d.id
+		 order by max(ki.created_at) over (partition by ki.document_id, coalesce(ki.doc_title, ki.title)) desc,
+		          doc_title, ki.document_id, section_no`, userID)
 	if err != nil {
 		platform.InternalError(w, err)
 		return
@@ -306,15 +333,15 @@ func (c controller) list(w http.ResponseWriter, r *http.Request) {
 	documents := make([]documentView, 0)
 	for rows.Next() {
 		var item sectionItem
-		var title, documentID string
+		var title, documentID, folderID string
 		var quizCount, answered int64
 		var passed bool
-		if err := rows.Scan(&item.KnowledgeItemID, &documentID, &title, &item.SectionNo, &item.Title, &item.Summary, &item.Chars, &quizCount, &answered, &passed); err != nil {
+		if err := rows.Scan(&item.KnowledgeItemID, &documentID, &folderID, &title, &item.SectionNo, &item.Title, &item.Summary, &item.Chars, &quizCount, &answered, &passed); err != nil {
 			platform.InternalError(w, err)
 			return
 		}
-		if len(documents) == 0 || documents[len(documents)-1].DocTitle != title {
-			documents = append(documents, documentView{DocumentID: documentID, DocTitle: title})
+		if len(documents) == 0 || documents[len(documents)-1].DocumentID != documentID || documents[len(documents)-1].DocTitle != title {
+			documents = append(documents, documentView{DocumentID: documentID, DocTitle: title, FolderID: folderID})
 		}
 		document := &documents[len(documents)-1]
 		switch {

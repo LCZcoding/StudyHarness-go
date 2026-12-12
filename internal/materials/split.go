@@ -51,7 +51,7 @@ func documentUnits(text string) []section {
 	var units []section
 	var body strings.Builder
 	var parent, title string
-	inFence := false
+	block := ""
 	flush := func() {
 		content := strings.TrimSpace(body.String())
 		body.Reset()
@@ -61,8 +61,9 @@ func documentUnits(text string) []section {
 	}
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		fence := strings.HasPrefix(trimmed, "```")
-		if byHeading && !inFence && !fence {
+		previous := block
+		block = markdownBlock(block, trimmed)
+		if byHeading && previous == "" && block == "" {
 			if level := headingLevel(trimmed, 2); level > 0 {
 				flush()
 				name := strings.TrimSpace(trimmed[level:])
@@ -76,9 +77,7 @@ func documentUnits(text string) []section {
 		}
 		body.WriteString(line)
 		body.WriteByte('\n')
-		if fence {
-			inFence = !inFence
-		} else if !byHeading && !inFence && trimmed == "" {
+		if !byHeading && block == "" && trimmed == "" {
 			flush()
 		}
 	}
@@ -92,16 +91,43 @@ func normalizedLines(text string) []string {
 }
 
 func hasHeading(lines []string, maxLevel int) bool {
-	inFence := false
+	block := ""
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") {
-			inFence = !inFence
-		} else if !inFence && headingLevel(trimmed, maxLevel) > 0 {
+		previous := block
+		block = markdownBlock(block, trimmed)
+		if previous == "" && block == "" && headingLevel(trimmed, maxLevel) > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// 保留代码块和独立公式内部的空行，避免分章时拆开 Markdown 的定界符。
+func markdownBlock(open, line string) string {
+	if open != "" {
+		if open == "$$" || open == `\]` {
+			if strings.HasSuffix(line, open) {
+				return ""
+			}
+		} else if strings.HasPrefix(line, open) && strings.Trim(line, open[:1]) == "" {
+			return ""
+		}
+		return open
+	}
+	for _, mark := range []string{"`", "~"} {
+		count := len(line) - len(strings.TrimLeft(line, mark))
+		if count >= 3 {
+			return line[:count]
+		}
+	}
+	if strings.HasPrefix(line, "$$") && !strings.HasSuffix(line[2:], "$$") {
+		return "$$"
+	}
+	if strings.HasPrefix(line, `\[`) && !strings.HasSuffix(line[2:], `\]`) {
+		return `\]`
+	}
+	return ""
 }
 
 func headingLevel(line string, maxLevel int) int {

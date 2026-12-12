@@ -6,7 +6,7 @@
       :subtitle="subtitle"
     >
       <template #actions>
-        <button type="button" class="btn" @click="router.push('/materials')">返回资料库</button>
+        <button type="button" class="btn" @click="router.push({ name: 'materials', query: { folder: route.query.folder } })">返回资料库</button>
       </template>
     </PageHeader>
 

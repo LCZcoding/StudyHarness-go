@@ -14,10 +14,10 @@
 
     <div class="question">{{ annotation.question }}</div>
 
-    <!-- 安全要求：答案、问题、引用一律用 {{ }} 文本插值；分段高亮只切纯文本，不拼 HTML -->
-    <div v-if="!editing" class="answer"><template v-for="(seg, i) in answerSegments" :key="i"><mark v-if="seg.hit" class="quote-hit">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></div>
+    <!-- 默认答案继续用文本插值，文档阅读器提供自己的公式排版。 -->
+    <div v-if="!editing" class="answer"><slot name="answer" :annotation="annotation"><template v-for="(seg, i) in answerSegments" :key="i"><mark v-if="seg.hit" class="quote-hit">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></slot></div>
     <div v-else class="edit-box">
-      <textarea v-model="draft" rows="4" maxlength="2000" :disabled="busy"></textarea>
+      <textarea v-model="draft" rows="4" :maxlength="answerLimit" :disabled="busy"></textarea>
       <div class="edit-actions">
         <button class="link-btn" :disabled="busy" @click="cancelEdit">取消</button>
         <button class="primary" :disabled="busy || !draft.trim()" @click="saveEdit">
@@ -51,9 +51,12 @@
       :key="kid.id"
       :annotation="kid"
       :depth="depth + 1"
+      :answer-limit="answerLimit"
       @changed="forwardChanged"
       @error="forwardError"
-    />
+    >
+      <template v-if="$slots.answer" #answer="answerProps"><slot name="answer" v-bind="answerProps" /></template>
+    </AnnotationCard>
   </div>
 </template>
 
@@ -85,7 +88,8 @@ import { splitAnswerByQuotes } from '../utils/annotationResolve.js'
  */
 const props = defineProps({
   annotation: { type: Object, required: true },
-  depth: { type: Number, default: 0 }
+  depth: { type: Number, default: 0 },
+  answerLimit: { type: Number, default: 2000 }
 })
 const emit = defineEmits(['changed', 'error'])
 
@@ -137,8 +141,8 @@ async function saveEdit() {
     emit('error', '批注答案不能为空')
     return
   }
-  if (answer.length > 2000) {
-    emit('error', '批注答案最多 2000 字')
+  if (answer.length > props.answerLimit) {
+    emit('error', '批注答案最多 ' + props.answerLimit + ' 字')
     return
   }
   busy.value = true

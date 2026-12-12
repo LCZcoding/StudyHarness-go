@@ -1,0 +1,142 @@
+import { test, expect } from '@playwright/test'
+
+const filename = '期末复习.pdf'
+const pdfID = '1a8ed545-b5b3-458e-a731-474583afd709'
+const sectionID = 'df7ce425-1c69-429f-8d65-12e15e684d26'
+const pdf = { id: pdfID, filename, format: 'PDF', pageCount: 1, folderId: '' }
+const markdown = '# 公式复习\n\n内联 $E=mc^2$。\n\n$$\n\\frac{1}{2}\n$$\n\n`$literal$`'
+const friendURL = 'https://www.bitfoundrynest.xyz/notes'
+
+function samplePDF() {
+  const content = 'BT /F1 20 Tf 30 720 Td (Study materials) Tj ET\n'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${content.length} >>\nstream\n${content}endstream`
+  ]
+  let body = '%PDF-1.4\n'
+  const offsets = ['0000000000 65535 f \n']
+  for (const [index, object] of objects.entries()) {
+    offsets.push(String(body.length).padStart(10, '0') + ' 00000 n \n')
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`
+  }
+  const xref = body.length
+  body += `xref\n0 ${offsets.length}\n${offsets.join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(body)
+}
+
+async function stubSite(page) {
+  const state = { user: 'alice', original: true, downloads: 0, visits: 0, uploaded: null }
+  await page.route('/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const method = route.request().method()
+    const reply = json => route.fulfill({ json })
+    switch (path) {
+      case '/api/auth/session':
+        return reply({ userId: state.user, username: state.user, requiresKey: true })
+      case '/api/settings/ai':
+        return reply({ requiresKey: true, configured: false })
+      case '/api/site/links':
+        return reply([{ name: 'Notes 学习笔记站', url: friendURL }])
+      case '/api/site/visit':
+        state.visits++
+        return route.fulfill({ status: 204 })
+      case '/api/site/activity':
+        return reply({ uv: 3, pv: 8, daily: [{ date: '2026-12-12', uv: 3, pv: 8 }] })
+      case '/api/material-folders':
+      case '/api/annotations':
+        return reply([])
+      case '/api/study-documents':
+        return reply(state.original ? [pdf] : [])
+      case '/api/study-documents/' + pdf.id:
+        if (method === 'DELETE') {
+          state.original = false
+          return route.fulfill({ status: 204 })
+        }
+        return state.original ? reply(pdf) : route.fulfill({ status: 404 })
+      case '/api/study-documents/' + pdf.id + '/preview-pdf':
+        state.downloads++
+        return route.fulfill({ body: samplePDF(), contentType: 'application/pdf' })
+      case '/api/knowledge-items':
+        if (method === 'POST') {
+          state.uploaded = route.request().postDataJSON()
+          return route.fulfill({ status: 201, json: { sections: [{ knowledgeItemId: sectionID }] } })
+        }
+        return reply(state.uploaded ? [{
+          documentId: sectionID, docTitle: '公式复习', sectionCount: 1, passedCount: 0,
+          sections: [{ knowledgeItemId: sectionID, title: '公式复习', sectionNo: 1, chars: markdown.length }]
+        }] : [])
+      case '/api/knowledge-items/' + sectionID:
+        return reply({
+          knowledgeItemId: sectionID, title: '公式复习', docTitle: '公式复习', content: markdown,
+          chars: markdown.length, sectionNo: 1
+        })
+      default:
+        return route.fulfill({ status: 404 })
+    }
+  })
+  return state
+}
+
+test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服务器原件均不清理缓存', async ({ page }) => {
+  const state = await stubSite(page)
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '打开批注' }).click()
+  await expect(page.locator('canvas')).toBeVisible()
+  await expect(page.getByLabel('可选中的页面文字')).toContainText('Study materials')
+  await page.getByRole('link', { name: '← 资料库', exact: true }).click()
+  const cache = page.locator('details.cache')
+  await cache.locator('summary').click()
+  await expect(cache).toContainText(filename)
+  await expect(cache).toContainText('1 份')
+
+  await page.getByRole('link', { name: '打开批注' }).click()
+  await expect(page.locator('canvas')).toBeVisible()
+  expect(state.downloads).toBe(1)
+  await page.getByRole('link', { name: '← 资料库', exact: true }).click()
+  state.user = 'bob'
+  await page.reload()
+  await expect(cache).toContainText('0 份')
+  state.user = 'alice'
+  await page.reload()
+  await expect(cache).toContainText('1 份')
+
+  await page.getByRole('button', { name: '删除 ' + filename }).click()
+  await page.getByRole('button', { name: '永久删除' }).click()
+  await expect(page.getByRole('link', { name: '打开批注' })).toHaveCount(0)
+  await cache.locator('summary').click()
+  await expect(cache).toContainText(filename)
+  await cache.getByRole('button', { name: '删除缓存' }).click()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(cache).toContainText('1 份')
+  await cache.getByRole('button', { name: '删除缓存' }).click()
+  await page.getByRole('button', { name: '确认删除缓存' }).click()
+  await expect(cache).toContainText('0 份')
+})
+
+test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声明和 UV/PV', async ({ page }) => {
+  const state = await stubSite(page)
+  await page.goto('/')
+  await page.getByRole('link', { name: '友链' }).click()
+  await expect(page.getByRole('link', { name: /Notes 学习笔记站/ })).toHaveAttribute('href', friendURL)
+
+  await page.goto('/materials')
+  await page.locator('input[accept*=".md"]').setInputFiles({
+    name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
+  })
+  await page.getByRole('button', { name: '开始学习' }).click()
+  await expect(page.locator('.doc-body .katex')).toHaveCount(2)
+  await expect(page.locator('.doc-body .katex-display')).toBeVisible()
+  await expect(page.locator('.doc-body code')).toHaveText('$literal$')
+  expect(state.uploaded.sourceFilename).toBe('公式复习.md')
+
+  await page.goto('/settings')
+  await expect(page.getByRole('link', { name: /DeepSeek 官方教程/ })).toHaveAttribute('href', 'https://api-docs.deepseek.com/zh-cn/')
+  await expect(page.getByText('免责声明。')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '站点活跃统计' })).toBeVisible()
+  await expect(page.getByText('独立访客 UV')).toBeVisible()
+  await expect(page.getByText('页面访问 PV')).toBeVisible()
+  expect(state.visits).toBeGreaterThanOrEqual(4)
+})

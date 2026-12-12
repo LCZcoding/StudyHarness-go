@@ -32,6 +32,21 @@ type Message struct {
 	Content    string     `json:"content"`
 	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+	ImageURL   string     `json:"-"`
+}
+
+func (m Message) MarshalJSON() ([]byte, error) {
+	type messageJSON Message
+	if m.ImageURL == "" {
+		return json.Marshal(messageJSON(m))
+	}
+	return json.Marshal(struct {
+		messageJSON
+		Content []map[string]any `json:"content"`
+	}{messageJSON(m), []map[string]any{
+		{"type": "text", "text": m.Content},
+		{"type": "image_url", "image_url": map[string]string{"url": m.ImageURL}},
+	}})
 }
 
 type Tool struct {

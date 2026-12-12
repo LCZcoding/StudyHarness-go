@@ -49,9 +49,13 @@ func run() error {
 		VectorEnabled:      cfg.VectorEnabled,
 		TavilyKey:          cfg.TavilyKey,
 		PDFFont:            cfg.PDFFont,
+		OfficeCommand:      cfg.OfficeCommand,
 		SecureCookies:      cfg.SecureCookies,
 		HTTPSProxyIP:       cfg.HTTPSProxyIP,
 		RegistrationClosed: !cfg.RegistrationEnabled,
+		AnalyticsAdmin:     cfg.AnalyticsAdmin,
+		FriendName:         cfg.FriendName,
+		FriendURL:          cfg.FriendURL,
 	}
 	if cfg.DeepSeekBYOK {
 		app.DeepSeekKeys = platform.NewDeepSeekKeys(nil)
@@ -118,6 +122,20 @@ func initialize(ctx context.Context, app *platform.App, initDB bool) error {
 	if initDB && app.VectorEnabled {
 		if err := materials.InitVector(startup, app); err != nil {
 			return fmt.Errorf("initialize pgvector: %w", err)
+		}
+	}
+	if app.AnalyticsAdmin != "" {
+		if initDB {
+			if _, err := app.DB.ExecContext(startup, dbschema.SiteAnalytics); err != nil {
+				return fmt.Errorf("initialize site analytics: %w", err)
+			}
+		}
+		var exists bool
+		if err := app.DB.QueryRowContext(startup, `SELECT to_regclass('t_site_visit') IS NOT NULL`).Scan(&exists); err != nil {
+			return fmt.Errorf("check site analytics schema: %w", err)
+		}
+		if !exists {
+			return errors.New("STUDY_ANALYTICS_ADMIN requires db/site-analytics.sql when STUDY_INIT_DB=false")
 		}
 	}
 	return nil

@@ -28,13 +28,19 @@
           maxlength="512"
           :disabled="busy || !securePage"
           required
-          aria-describedby="deepseek-key-help"
+          aria-describedby="deepseek-key-help deepseek-key-disclaimer"
         />
         <p id="deepseek-key-help" class="help">
           {{ storageMode === 'session'
             ? '你的 Key 会发送给 StudyHarness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
             : 'Key 保存在当前浏览器，只发给 DeepSeek。费用计入你的 DeepSeek 账户。' }}
         </p>
+        <div class="key-guidance">
+          <a href="https://api-docs.deepseek.com/zh-cn/" target="_blank" rel="noopener noreferrer">查看 DeepSeek 官方教程 · 获取 API Key ↗</a>
+          <p id="deepseek-key-disclaimer" class="help">
+            <strong>免责声明。</strong> 请妥善保管自己的 API Key，按需小额充值，避免保留过高余额。模型调用费用由你的 DeepSeek 账户承担。如怀疑 Key 泄露，请立即到 DeepSeek 平台撤销并更换。
+          </p>
+        </div>
         <p v-if="configuration.expiresAt" class="help">本机 Key 将于 {{ new Date(configuration.expiresAt).toLocaleString() }} 过期。</p>
         <p v-if="!securePage" class="error" role="status">请通过 HTTPS 打开本页后再填写 Key。</p>
         <fieldset class="storage" :disabled="busy || !securePage">
@@ -79,6 +85,7 @@
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <button v-if="!loading && !configuration && error" type="button" @click="load()">重新加载</button>
     </section>
+    <SiteActivity />
   </main>
 </template>
 
@@ -87,6 +94,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAISettings, removeDeepSeekKey, saveDeepSeekKey } from '../api/aiSettings.js'
 import { messageOf, redirectOn401 } from '../utils/apiError.js'
+import SiteActivity from '../components/SiteActivity.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -232,6 +240,8 @@ label { font-size: 14px; font-weight: 600; }
   font: 14px/1.4 ui-monospace, monospace;
 }
 .help { font-size: 13px; }
+.key-guidance { display: grid; gap: 6px; padding: 11px 14px; border: 1px solid #e7e2d8; border-radius: 8px; background: #faf8f3; }
+.key-guidance a { justify-self: start; font-size: 13px; font-weight: 600; color: #344b82; }
 .storage {
   display: grid;
   gap: 12px;

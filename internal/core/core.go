@@ -52,6 +52,9 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 	platform.GET(notes, "/:messageId", h.getNote)
 	notes.PUT("/:messageId", platform.HTTP(h.updateNote))
 	platform.GET(api, "/metrics/summary", h.metrics)
+	platform.GET(api, "/site/links", h.friendLinks)
+	api.POST("/site/visit", platform.HTTP(h.recordVisit))
+	platform.GET(api, "/site/activity", h.siteActivity)
 }
 
 type credentials struct {

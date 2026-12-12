@@ -15,21 +15,26 @@ type apiRoute struct {
 
 func apiIndex(routes []apiRoute) map[string]any {
 	bodies := map[string]map[string]any{
-		"post /auth/login":                jsonBody("username password", "username:s password:s captchaId:s captchaAnswer:s"),
-		"post /auth/register":             jsonBody("username password captchaId captchaAnswer", "username:s password:s captchaId:s captchaAnswer:s"),
-		"post /auth/captcha":              jsonBody("purpose", "purpose:s"),
-		"put /settings/ai/key":            jsonBody("key", "key:s storageMode:s"),
-		"post /conversations":             jsonBody("mode", "mode:s"),
-		"post /ai/chat/stream":            jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
-		"put /notes/{messageId}":          jsonBody("content", "content:s"),
-		"post /annotations/ask":           jsonBody("targetType targetId quote question", "targetType:s targetId:s blockKey:s quote:s question:s parentId:i"),
-		"patch /annotations/{id}":         jsonBody("answer", "answer:s"),
-		"post /knowledge-items":           jsonBody("title content", "title:s content:s"),
-		"post /knowledge-items/upload":    requestBody("multipart/form-data", "file", "title:s file:f"),
-		"post /quiz/generate":             jsonBody("knowledgeItemId", "knowledgeItemId:u"),
-		"post /quiz/{questionId}/attempt": jsonBody("answer", "answer:s"),
-		"post /quiz/{questionId}/help":    jsonBody("question", "question:s"),
-		"post /practice/guide":            jsonBody("knowledgeItemId", "knowledgeItemId:u goal:s"),
+		"post /auth/login":                             jsonBody("username password", "username:s password:s captchaId:s captchaAnswer:s"),
+		"post /auth/register":                          jsonBody("username password captchaId captchaAnswer", "username:s password:s captchaId:s captchaAnswer:s"),
+		"post /auth/captcha":                           jsonBody("purpose", "purpose:s"),
+		"put /settings/ai/key":                         jsonBody("key", "key:s storageMode:s"),
+		"post /conversations":                          jsonBody("mode", "mode:s"),
+		"post /ai/chat/stream":                         jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
+		"put /notes/{messageId}":                       jsonBody("content", "content:s"),
+		"post /annotations/ask":                        jsonBody("targetType targetId quote question", "targetType:s targetId:s blockKey:s quote:s question:s parentId:i"),
+		"patch /annotations/{id}":                      jsonBody("answer", "answer:s"),
+		"post /knowledge-items":                        jsonBody("title content", "title:s content:s folderId:u sourceFilename:s"),
+		"post /knowledge-items/upload":                 requestBody("multipart/form-data", "file", "title:s file:f folderId:u"),
+		"patch /knowledge-items/documents/{id}/folder": folderMoveBody(),
+		"post /material-folders":                       jsonBody("name", "name:s"),
+		"patch /material-folders/{id}":                 jsonBody("name", "name:s"),
+		"post /study-documents":                        requestBody("multipart/form-data", "file", "file:f folderId:u"),
+		"patch /study-documents/{id}/folder":           folderMoveBody(),
+		"post /quiz/generate":                          jsonBody("knowledgeItemId", "knowledgeItemId:u"),
+		"post /quiz/{questionId}/attempt":              jsonBody("answer", "answer:s"),
+		"post /quiz/{questionId}/help":                 jsonBody("question", "question:s"),
+		"post /practice/guide":                         jsonBody("knowledgeItemId", "knowledgeItemId:u goal:s"),
 	}
 	toQuery := map[string][]string{
 		"/ai/love_app/chat/sync": {"message:s", "chatId:s"},
@@ -38,6 +43,7 @@ func apiIndex(routes []apiRoute) map[string]any {
 		"/notes":                 {"limit:i"},
 		"/annotations":           {"targetType:s", "targetId:s"},
 		"/metrics/summary":       {"days:i"},
+		"/site/activity":         {"days:i"},
 	}
 	paths := make(map[string]map[string]any)
 	for _, route := range routes {
@@ -78,7 +84,9 @@ func apiIndex(routes []apiRoute) map[string]any {
 			}
 			name := strings.Trim(segment, "{}")
 			kind := "i"
-			if name == "conversationId" || name == "knowledgeItemId" {
+			if name == "conversationId" || name == "knowledgeItemId" ||
+				(name == "id" && (strings.HasPrefix(route.path, "/study-documents/") ||
+					strings.HasPrefix(route.path, "/material-folders/") || strings.HasPrefix(route.path, "/knowledge-items/documents/"))) {
 				kind = "u"
 			} else if route.path == "/auth/captcha/{id}" {
 				kind = "s"
@@ -96,6 +104,10 @@ func apiIndex(routes []apiRoute) map[string]any {
 			operation["parameters"] = params
 		}
 		if body := bodies[route.method+" "+route.path]; body != nil {
+			if route.method == "post" && route.path == "/annotations/ask" {
+				form := requestBody("multipart/form-data", "request image", "request:f image:f")
+				body["content"].(map[string]any)["multipart/form-data"] = form["content"].(map[string]any)["multipart/form-data"]
+			}
 			operation["requestBody"] = body
 		}
 		if paths[route.path] == nil {
@@ -133,6 +145,14 @@ func apiType(kind string) map[string]string {
 
 func jsonBody(required, fields string) map[string]any {
 	return requestBody("application/json", required, fields)
+}
+
+func folderMoveBody() map[string]any {
+	body := jsonBody("folderId", "folderId:u")
+	media := body["content"].(map[string]any)["application/json"].(map[string]any)
+	properties := media["schema"].(map[string]any)["properties"].(map[string]any)
+	properties["folderId"] = map[string]any{"type": "string", "format": "uuid", "nullable": true}
+	return body
 }
 
 func requestBody(mediaType, required, fields string) map[string]any {
@@ -175,6 +195,18 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"get", "/knowledge-items/{knowledgeItemId}", "读取资料章节", "200", false, false},
 		{"post", "/knowledge-items", "添加文本资料", "201", false, false},
 		{"post", "/knowledge-items/upload", "上传资料", "201", false, false},
+		{"patch", "/knowledge-items/documents/{id}/folder", "移动章节资料", "204", false, false},
+		{"get", "/material-folders", "查询资料文件夹", "200", false, false},
+		{"post", "/material-folders", "创建资料文件夹", "201", false, false},
+		{"patch", "/material-folders/{id}", "重命名资料文件夹", "200", false, false},
+		{"get", "/study-documents", "查询原页文档", "200", false, false},
+		{"post", "/study-documents", "上传原页文档", "201", false, false},
+		{"get", "/study-documents/{id}", "读取原页文档信息", "200", false, false},
+		{"get", "/study-documents/{id}/file", "下载资料原件", "200", false, false},
+		{"get", "/study-documents/{id}/preview-pdf", "读取 PDF 或课件预览", "200", false, false},
+		{"get", "/study-documents/{id}/pages/{page}/text", "读取原页文本", "200", false, false},
+		{"patch", "/study-documents/{id}/folder", "移动原页资料", "204", false, false},
+		{"delete", "/study-documents/{id}", "删除原页资料及其批注", "204", false, false},
 		{"post", "/quiz/generate", "生成测验", "200", false, false},
 		{"get", "/quiz/conversations/{conversationId}", "读取测验", "200", false, false},
 		{"post", "/quiz/{questionId}/attempt", "提交作答", "200", false, false},
@@ -186,6 +218,9 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"get", "/progress", "查询学习进度", "200", false, false},
 		{"post", "/practice/guide", "生成演练方案", "200", false, false},
 		{"get", "/metrics/summary", "查询 AI 调用统计", "200", false, false},
+		{"get", "/site/links", "查询友链", "200", true, false},
+		{"post", "/site/visit", "记录一次页面访问", "204", true, false},
+		{"get", "/site/activity", "查询站点 UV/PV", "200", false, false},
 	}
 	index := apiIndex(routes)
 	serve := func(w http.ResponseWriter, _ *http.Request) { platform.JSON(w, http.StatusOK, index) }

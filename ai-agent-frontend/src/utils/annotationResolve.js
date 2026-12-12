@@ -32,16 +32,8 @@ function blockContains(b, quote) {
   return raw.includes(q) || normalizeForMatch(raw).includes(normalizeForMatch(q))
 }
 
-/**
- * 组树 + 锚点重定位。plan.md 6.2 原样落地，两点细化在注释里：
- *  - 顶层先按「原 blockKey 命中」找，找不到再按 quote 全文重定位，都找不到才 stale；
- *  - 子批注按「父答案是否还含被追问的词」判 stale，groupKey 跟随父（不单独成组）。
- * flat 按 created_at 升序，父一定先于子，所以一次遍历就能拿到父的 groupKey；
- * 父被删但数据残留时把 parentId 置空按顶层兜底，宁可贴不准也不丢内容。
- */
-export function resolve(blocks = [], flat = []) {
+export function buildAnnotationTree(flat = []) {
   const list = Array.isArray(flat) ? flat : []
-  const blks = Array.isArray(blocks) ? blocks : []
   const byId = new Map(
     list.map(a => [a.id, { ...a, children: [], stale: false, groupKey: null }])
   )
@@ -58,7 +50,13 @@ export function resolve(blocks = [], flat = []) {
       String(x.createdAt ?? '').localeCompare(String(y.createdAt ?? '')) ||
       Number(x.id) - Number(y.id))
   }
+  return byId
+}
 
+/** 按原位置或引用重定位正文批注，子批注沿用父批注的分组。 */
+export function resolve(blocks = [], flat = []) {
+  const blks = Array.isArray(blocks) ? blocks : []
+  const byId = buildAnnotationTree(flat)
   for (const a of byId.values()) {
     if (a.parentId == null) {
       const hit = blks.find(b => b.key === a.blockKey && blockContains(b, a.quote))

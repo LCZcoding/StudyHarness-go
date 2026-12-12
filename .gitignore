@@ -1,5 +1,7 @@
 /ai-agent-study/
 /ai-agent-frontend/preview/
+/ai-agent-frontend/test-results/
+/ai-agent-frontend/playwright-report/
 /.env
 /.env.*
 !/.env.example
