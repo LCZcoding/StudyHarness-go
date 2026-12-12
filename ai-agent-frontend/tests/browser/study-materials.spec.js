@@ -364,3 +364,28 @@ test('登录前查看友链后仍能恢复指定资料夹', async ({ page }) => 
   await page.getByText('← 返回').click()
   await expect(page).toHaveURL(/\/guide$/)
 })
+
+test('自动填充没有触发输入事件时仍可登录，友链紧邻退出登录上方', async ({ page }) => {
+  const state = await stubSite(page)
+  state.user = null
+  await page.goto('/login')
+  const submit = page.getByRole('button', { name: '登录', exact: true })
+  await submit.click()
+  expect(state.user).toBeNull()
+  await page.locator('form').evaluate(form => {
+    form.elements.username.value = 'alice'
+    form.elements.password.value = 'example'
+  })
+  await expect(submit).toBeEnabled()
+  const request = page.waitForRequest('**/api/auth/login')
+  await submit.click()
+  expect((await request).postDataJSON()).toEqual({ username: 'alice', password: 'example' })
+  await expect(page).toHaveURL(/\/guide$/)
+  const friends = page.locator('.rail').getByRole('link', { name: '友链', exact: true })
+  await expect(friends).toBeVisible()
+  const link = await friends.boundingBox()
+  const logout = await page.getByRole('button', { name: '退出登录' }).boundingBox()
+  const gap = logout.y - link.y - link.height
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThan(16)
+})

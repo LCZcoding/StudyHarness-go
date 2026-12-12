@@ -2,7 +2,7 @@
   <div class="password-field">
     <label :for="id">{{ label }}</label>
     <div class="control">
-      <input :id="id" v-model="value" :type="visible ? 'text' : 'password'"
+      <input :id="id" required :name="name" :type="visible ? 'text' : 'password'"
              :autocomplete="autocomplete" :placeholder="placeholder" />
       <button type="button" :aria-label="(visible ? '隐藏' : '显示') + label"
               @mousedown.prevent @click="visible = !visible">
@@ -18,8 +18,7 @@
 
 <script setup>
 import { ref, useId } from 'vue'
-defineProps({ label: String, autocomplete: String, placeholder: String })
-const value = defineModel(String)
+defineProps({ name: String, label: String, autocomplete: String, placeholder: String })
 const id = useId()
 const visible = ref(false)
 </script>

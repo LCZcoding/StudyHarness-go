@@ -4,7 +4,7 @@
       v-for="item in items"
       :key="item.to"
       :to="item.to"
-      :class="['rail-item', { active: isActive(item.to) }]"
+      :class="['rail-item', { active: isActive(item.to), friends: item.to === '/friends' }]"
       :title="item.label"
       :aria-label="item.label"
     >
@@ -93,14 +93,14 @@ const items = [
     path: '<path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/>'
   },
   {
-    to: '/friends',
-    label: '友链',
-    path: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>'
-  },
-  {
     to: '/settings',
     label: '设置',
     path: '<path d="M4 7h16M4 17h16M9 4v6m6 4v6"/>'
+  },
+  {
+    to: '/friends',
+    label: '友链',
+    path: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>'
   }
 ]
 
@@ -125,7 +125,7 @@ const avatarText = computed(() => (currentUsername.value || '我').slice(0, 1))
 
 .rail { overflow-y: auto; }
 .rail-item { flex: none; }
-.rail-item[href="/friends"] { height: 50px; gap: 2px; align-content: center; font-size: 11px; color: #27272a; }
+.rail-item.friends { margin-top: auto; height: 50px; gap: 2px; align-content: center; font-size: 11px; color: #27272a; }
 .rail-foot { display: grid; justify-items: center; gap: 12px; }
 .logout { display: grid; justify-items: center; gap: 4px; padding: 8px 0; color: #565869; font-size: 11px; }
 .logout:hover, [role="alert"] { color: #b42318; }
@@ -159,9 +159,6 @@ p { font-size: 14px; overflow-wrap: anywhere; }
   color: #0d0d0d;
 }
 
-.rail-foot {
-  margin-top: auto;
-}
 .avatar {
   width: 28px;
   height: 28px;
