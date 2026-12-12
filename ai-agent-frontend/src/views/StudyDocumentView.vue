@@ -2,7 +2,6 @@
   <div class="document-reader">
     <header class="reader-head">
       <div class="document-heading">
-        <RouterLink class="back" :to="{ name: 'materials', query: { folder: route.query.folder } }">← 资料库</RouterLink>
         <h1 :title="detail?.filename">{{ detail?.filename || '文档阅读' }}</h1>
       </div>
       <nav v-if="detail" class="pagination" aria-label="文档页码">
@@ -675,8 +674,6 @@ async function submit() {
   border-bottom: 1px solid var(--edge);
 }
 .document-heading { min-width: 0; flex: 1; display: flex; align-items: center; gap: 12px; }
-.back { flex: none; font-size: 13px; color: var(--accent); }
-.back:hover { text-decoration: underline; }
 h1 {
   margin: 0;
   font: 600 clamp(16px, 1.5vw, 22px)/1.25 Georgia, 'Noto Serif SC', 'Songti SC', serif;

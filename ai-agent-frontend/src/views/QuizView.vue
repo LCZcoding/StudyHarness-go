@@ -6,7 +6,6 @@
       subtitle="每题最多提交 2 次：初答 + 补讲。判完即定，第 3 次由服务端拒绝。"
     >
       <template #actions>
-        <button type="button" class="btn" @click="router.push('/materials')">返回资料库</button>
         <button type="button" class="btn ghost" @click="load">刷新</button>
       </template>
     </PageHeader>

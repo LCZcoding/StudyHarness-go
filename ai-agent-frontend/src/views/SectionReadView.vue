@@ -4,11 +4,7 @@
       eyebrow="READING · 章节阅读"
       :title="detail?.title || '加载中…'"
       :subtitle="subtitle"
-    >
-      <template #actions>
-        <button type="button" class="btn" @click="router.push({ name: 'materials', query: { folder: route.query.folder } })">返回资料库</button>
-      </template>
-    </PageHeader>
+    />
 
     <main class="content">
       <div v-if="error" class="banner">{{ error }}</div>

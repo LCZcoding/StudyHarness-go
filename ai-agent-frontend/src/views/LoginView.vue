@@ -1,8 +1,8 @@
 <template>
   <div class="login">
     <header class="topbar">
-      <span class="brand">AI AGENT STUDY</span>
-      <RouterLink to="/" class="back">← 返回应用中心</RouterLink>
+      <BackLink v-if="isRegister" @return="toggleMode" />
+      <span class="brand">Study Harness</span>
     </header>
 
     <main class="card">
@@ -15,40 +15,24 @@
       <form @submit.prevent="submit">
         <label class="field">
           <span>用户名</span>
-          <!-- v-model：输入框的值与 username 这个 ref 双向同步 -->
           <input
-            v-model.trim="username"
+            name="username" required
             type="text"
             autocomplete="username"
             placeholder="请输入用户名"
           />
         </label>
 
-        <label class="field">
-          <span>密码</span>
-          <input
-            v-model="password"
-            type="password"
-            :autocomplete="isRegister ? 'new-password' : 'current-password'"
-            placeholder="请输入密码"
-          />
-        </label>
-
-        <label v-if="isRegister" class="field">
-          <span>确认密码</span>
-          <input
-            v-model="confirm"
-            type="password"
-            autocomplete="new-password"
-            placeholder="再输入一次密码"
-          />
-        </label>
+        <PasswordField :key="mode" name="password" label="密码" placeholder="请输入密码"
+                       :autocomplete="isRegister ? 'new-password' : 'current-password'" />
+        <PasswordField v-if="isRegister" name="confirm" label="确认密码"
+                       autocomplete="new-password" placeholder="再输入一次密码" />
 
         <div v-if="needsCaptcha" class="captcha">
           <label class="field">
             <span>图形验证码</span>
             <input
-              v-model.trim="captchaAnswer"
+              :key="captcha?.id" name="captchaAnswer" required pattern="[0-9]{5}"
               type="text"
               inputmode="numeric"
               autocomplete="off"
@@ -69,10 +53,11 @@
 
         <p v-if="error" class="error" role="status">{{ error }}</p>
 
-        <button type="submit" :disabled="loading || !canSubmit">
+        <button type="submit" :disabled="loading || (needsCaptcha && !captcha)">
           {{ submitText }}
         </button>
       </form>
+      <RouterLink v-if="!isRegister" class="friends-link" to="/friends">浏览友链 ↗</RouterLink>
 
       <p class="switch">
         {{ isRegister ? '已有账号？' : '还没有账号？' }}
@@ -83,6 +68,8 @@
 </template>
 
 <script setup>
+import BackLink from '../components/BackLink.vue'
+import PasswordField from '../components/PasswordField.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCaptcha, login, register } from '../api/auth.js'
@@ -91,9 +78,6 @@ import { setAuth } from '../stores/auth.js'
 const router = useRouter()
 const route = useRoute()
 
-const username = ref('')
-const password = ref('')
-const confirm = ref('')
 const loading = ref(false)
 const error = ref('')
 // 'login' | 'register'：同一个表单两种用途，避免再建一个页面
@@ -103,16 +87,9 @@ const isRegister = computed(() => mode.value === 'register')
 const loginNeedsCaptcha = ref(false)
 const needsCaptcha = computed(() => isRegister.value || loginNeedsCaptcha.value)
 const captcha = ref(null)
-const captchaAnswer = ref('')
 const captchaLoading = ref(false)
 const captchaError = ref('')
 let captchaRequest = 0
-
-const canSubmit = computed(() => {
-  if (!username.value || !password.value) return false
-  if (needsCaptcha.value && (!captcha.value || !/^\d{5}$/.test(captchaAnswer.value))) return false
-  return isRegister.value ? password.value === confirm.value : true
-})
 
 const submitText = computed(() => {
   if (loading.value) return isRegister.value ? '注册中…' : '登录中…'
@@ -123,13 +100,11 @@ function toggleMode() {
   if (loading.value) return
   mode.value = isRegister.value ? 'login' : 'register'
   error.value = ''
-  confirm.value = ''
   if (needsCaptcha.value) {
     refreshCaptcha()
   } else {
     captchaRequest++
     captcha.value = null
-    captchaAnswer.value = ''
     captchaError.value = ''
     captchaLoading.value = false
   }
@@ -138,7 +113,6 @@ function toggleMode() {
 async function refreshCaptcha() {
   const current = ++captchaRequest
   captcha.value = null
-  captchaAnswer.value = ''
   captchaError.value = ''
   captchaLoading.value = true
   try {
@@ -158,21 +132,33 @@ function captchaImageError() {
   captchaError.value = '验证码图片无法加载，请换一张'
 }
 
-async function submit() {
-  if (loading.value || !canSubmit.value) return
+async function submit(event) {
+  if (loading.value || (needsCaptcha.value && !captcha.value)) return
+  // 密码管理器可能直接写入输入框，不触发 Vue 的 input 事件。
+  const fields = new FormData(event.currentTarget)
+  const username = fields.get('username').trim()
+  const password = fields.get('password')
+  if (!username || !password) {
+    error.value = '请输入用户名和密码'
+    return
+  }
+  if (isRegister.value && password !== fields.get('confirm')) {
+    error.value = '两次输入的密码不一致'
+    return
+  }
   error.value = ''
   const proof = needsCaptcha.value
-    ? { captchaId: captcha.value.id, captchaAnswer: captchaAnswer.value }
+    ? { captchaId: captcha.value.id, captchaAnswer: fields.get('captchaAnswer') }
     : undefined
   loading.value = true
   try {
     // 注册成功也会建立会话。使用服务端确认的账号 ID 区分本机保存的模型 Key。
     const session = isRegister.value
-      ? await register(username.value, password.value, proof)
-      : await login(username.value, password.value, proof)
-    setAuth({ ...session, username: session.username || username.value })
+      ? await register(username, password, proof)
+      : await login(username, password, proof)
+    setAuth({ ...session, username: session.username || username })
     // 原来写死 router.push('/')；改成回到"被打断前想去的地方"，没有就回首页
-    router.push(safeRedirect(route.query.redirect))
+    router.replace(safeRedirect(route.query.redirect))
   } catch (e) {
     const data = e.response?.data
     error.value = data?.message || (isRegister.value ? '注册失败，请稍后重试' : '登录失败，请稍后重试')
@@ -202,6 +188,8 @@ function safeRedirect(target) {
   --ink-dim: #8e8ea0;
 
   height: 100%;
+  overflow: auto;
+  padding-bottom: 24px;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -220,16 +208,19 @@ function safeRedirect(target) {
   font-weight: 600;
   letter-spacing: 0.2px;
 }
-.back {
-  font-size: 12.5px;
-  color: var(--ink-dim);
+.friends-link {
+  margin-top: 12px;
+  padding: 11px;
+  border: 1px solid #ccc;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
 }
-.back:hover {
-  color: var(--ink);
-}
+.friends-link:hover { background: #f2f2f2; border-color: #999; }
 
 .card {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   justify-content: center;

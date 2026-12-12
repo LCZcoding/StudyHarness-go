@@ -141,9 +141,9 @@ check('样式尊重 reduced-motion', () => {
 // ---------- 3) 导航 ----------
 console.log('\nT025 · NavRail 第 3 项')
 
-check('顺序是 对话 → 资料库 → 笔记 → 待办 → 进度 → 设置', () => {
+check('顺序是 对话 → 资料库 → 笔记 → 待办 → 进度 → 设置 → 友链', () => {
   const order = [...rail.script.matchAll(/to: '([^']+)'/g)].map((m) => m[1])
-  assert.deepEqual(order, ['/guide', '/materials', '/notes', '/todo', '/progress', '/settings'])
+  assert.deepEqual(order, ['/guide', '/materials', '/notes', '/todo', '/progress', '/settings', '/friends'])
 })
 
 check('label 是「笔记」，图标与资料库的书本不同', () => {

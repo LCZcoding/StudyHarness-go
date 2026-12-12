@@ -4,17 +4,34 @@
     <p>此账号在本浏览器保存的 PDF 原件和课件预览。可按文件手动清除。</p>
     <p v-if="error" role="status">{{ error }}</p>
     <p v-else-if="!entries.length">暂无缓存文件。</p>
-    <ul v-else>
-      <li v-for="entry in entries" :key="entry.id">
-        <span class="filename">{{ entry.name }} <small>{{ entry.format === 'PDF' ? 'PDF 原件' : '课件预览' }}</small></span>
-        <span>{{ sizeLabel(entry.size) }}</span>
-        <button type="button" @click="openDelete(entry)">删除缓存</button>
-      </li>
-    </ul>
+    <p v-else-if="pending">正在匹配资料库文件夹…</p>
+    <template v-else>
+      <details v-for="group in groups" :key="group.id" class="group" open>
+        <summary>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M2 5h8l2 3h10v12H2z" />
+          </svg>
+          {{ group.name }}
+          <span>{{ group.entries.length }} 份 · {{ sizeLabel(group.size) }}</span>
+        </summary>
+        <ul>
+          <li v-for="entry in group.entries" :key="entry.id">
+            <span class="filename">{{ entry.name }}
+              <small>{{ entry.format === 'PDF' ? 'PDF 原件' : '课件预览' }}
+                <template v-if="entry.duplicate"> · 编号 {{ entry.id }}</template>
+              </small>
+            </span>
+            <span>{{ sizeLabel(entry.size) }}</span>
+            <button type="button" @click="openDelete(entry)">删除缓存</button>
+          </li>
+        </ul>
+      </details>
+    </template>
     <dialog ref="dialog" aria-labelledby="cache-delete-title" @cancel.prevent="closeDelete">
       <form v-if="selected" @submit.prevent="confirmDelete">
-        <h3 id="cache-delete-title">删除「{{ selected.name }}」的浏览器缓存？</h3>
-        <p>清除后，下次阅读会从服务器重新加载。</p>
+        <h3 id="cache-delete-title">删除「{{ selected.folder }} / {{ selected.name }}」的浏览器缓存？</h3>
+        <p v-if="selected.duplicate">编号 {{ selected.id }}</p>
+        <p>仅清除此浏览器中的副本，不影响服务器上的原文件和批注。</p>
         <p v-if="deleteError" role="alert">{{ deleteError }}</p>
         <div class="actions">
           <button type="button" autofocus :disabled="busy" @click="closeDelete">取消</button>
@@ -30,7 +47,29 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { currentUserId } from '../stores/auth.js'
 import { deleteCachedDocument, listCachedDocuments, watchDocumentEvents } from '../utils/documentCache.js'
 
+const props = defineProps({ folders: Array, documents: Array, pending: Boolean, unavailable: Boolean })
 const entries = ref([])
+const groups = computed(() => {
+  const folders = new Map(props.folders.map(folder => [folder.id, folder.name]))
+  const documents = new Map(props.documents.map(doc => [doc.id, doc]))
+  const result = new Map()
+  for (const entry of entries.value) {
+    const doc = documents.get(entry.id)
+    const id = props.unavailable ? 'unknown' : !doc ? 'missing' : doc.folderId || 'root'
+    const name = folders.get(id) ?? ({
+      unknown: '暂时无法分组', missing: '来源已失效', root: '未分类'
+    }[id] || '文件夹不可用')
+    if (!result.has(id)) result.set(id, { id, name, entries: [], size: 0, names: new Map() })
+    const group = result.get(id)
+    const item = { ...entry, folder: name }
+    const previous = group.names.get(item.name)
+    if (previous) previous.duplicate = item.duplicate = true
+    group.names.set(item.name, item)
+    group.entries.push(item)
+    group.size += item.size
+  }
+  return [...result.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+})
 const error = ref('')
 const deleteError = ref('')
 const selected = ref(null)
@@ -102,7 +141,12 @@ onBeforeUnmount(() => unsubscribe?.())
 
 <style scoped>
 .cache { margin: 0 0 16px; padding: 12px 16px; background: white; border: 1px solid #e5e4df; border-radius: 10px; }
-summary { cursor: pointer; font-weight: 600; }
+.group { border-top: 1px solid #eeedea; }
+.group summary { padding: 10px 0; font-size: 14px; overflow-wrap: anywhere; }
+.group svg { vertical-align: -3px; margin-right: 4px; }
+.group ul { padding-left: 20px; }
+dialog { overflow-wrap: anywhere; }
+summary { display: flow-root list-item; cursor: pointer; font-weight: 600; }
 summary span { float: right; font-weight: 400; color: #575953; }
 p, small { color: #585953; font-size: 13px; }
 ul { list-style: none; margin: 0; padding: 0; }

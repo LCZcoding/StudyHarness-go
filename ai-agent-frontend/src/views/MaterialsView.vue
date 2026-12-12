@@ -20,13 +20,15 @@
       </template>
     </PageHeader>
 
-    <main class="content">
+    <main ref="contentPane" class="content">
       <div class="inner">
         <div v-if="error" class="banner">{{ error }}</div>
         <div v-if="documentError" class="banner" role="alert">{{ documentError }}</div>
         <div v-if="folderError" class="banner" role="alert">{{ folderError }}</div>
         <p v-if="documentStatus" class="document-status" role="status">{{ documentStatus }}</p>
-        <DocumentCacheManager />
+        <DocumentCacheManager :folders="folders" :documents="studyDocuments"
+                              :pending="folderLoading || documentLoading"
+                              :unavailable="!!(folderError || documentError)" />
 
         <nav v-if="hasFolderQuery" class="folder-path" aria-label="资料位置">
           <RouterLink :to="{ name: 'materials' }">资料库</RouterLink>
@@ -267,8 +269,8 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import DocumentCacheManager from '../components/DocumentCacheManager.vue'
 import { listDocuments, createItem, uploadItem, moveKnowledgeDocument, deleteKnowledgeDocument } from '../api/knowledge.js'
@@ -688,9 +690,30 @@ const percentOf = (doc) =>
 
 const formatChars = (chars) => `${Number(chars || 0).toLocaleString('zh-CN')} 字`
 
-onMounted(load)
-onMounted(loadStudyDocuments)
-onMounted(loadFolders)
+const contentPane = ref(null)
+function scrollKey(path) {
+  return 'materials-scroll:' + currentUserId.value + ':' + path
+}
+function savePosition(to, from) {
+  if (!contentPane.value) return
+  try {
+    sessionStorage.setItem(scrollKey(from.fullPath), String(contentPane.value.scrollTop))
+  } catch { /* 浏览器可能禁用存储 */ }
+}
+function restorePosition() {
+  if (!contentPane.value) return
+  try {
+    contentPane.value.scrollTop = Number(sessionStorage.getItem(scrollKey(route.fullPath))) || 0
+  } catch { contentPane.value.scrollTop = 0 }
+}
+onBeforeRouteLeave(savePosition)
+onBeforeRouteUpdate(savePosition)
+watch(() => route.fullPath, restorePosition, { flush: 'post' })
+onMounted(async () => {
+  await Promise.all([load(), loadStudyDocuments(), loadFolders()])
+  await nextTick()
+  restorePosition()
+})
 let stopDocumentEvents
 onMounted(() => {
   stopDocumentEvents = watchDocumentEvents(event => {

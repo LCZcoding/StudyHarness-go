@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
 import AppShell from '../components/AppShell.vue'
 import { isAuthenticated, restoreAuth } from '../stores/auth.js'
 import { recordPageView } from '../api/site.js'
@@ -8,7 +7,7 @@ const routes = [
   {
     path: '/',
     name: 'home',
-    component: HomeView
+    redirect: '/guide'
   },
   {
     path: '/login',
@@ -22,7 +21,6 @@ const routes = [
   },
   {
     // 登录后的页面统一套一层「左侧 68px 图标栏 + 右侧页面」，
-    // 首页与登录页不套：首页是应用中心卡片，登录页没有导航。
     path: '/',
     component: AppShell,
     children: [
@@ -113,8 +111,10 @@ const router = createRouter({
 
 // 全局前置守卫：目标路由标了 requiresAuth 且未登录 → 转去 /login
 router.beforeEach(async (to) => {
-  if (to.meta.requiresAuth || to.name === 'home') await restoreAuth()
+  if (to.meta.requiresAuth || to.name === 'login' || to.name === 'friends') await restoreAuth()
+  if (to.name === 'login' && isAuthenticated.value) return { name: 'guide' }
   if (to.meta.requiresAuth && !isAuthenticated.value) {
+    if (to.fullPath === '/guide') return { name: 'login' }
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 })

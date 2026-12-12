@@ -168,7 +168,7 @@ try {
   check('顶栏与加载提示都在，且没有提前渲染空正文', () => {
     assert.match(loadingHtml, /NOTE · 笔记/)
     assert.match(loadingHtml, /正在打开笔记/)
-    assert.match(loadingHtml, /返回对话/)
+    assert.match(loadingHtml, /查看原对话/)
     assert.doesNotMatch(loadingHtml, /data-block-key/)
   })
 

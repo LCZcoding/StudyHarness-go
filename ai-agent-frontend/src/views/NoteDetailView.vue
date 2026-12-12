@@ -9,7 +9,7 @@
         <span v-if="saveState" class="save-state" :class="saveState.kind">
           {{ saveState.text }}
         </span>
-        <button type="button" class="btn" @click="backToChat">返回对话</button>
+        <button type="button" class="btn" @click="backToChat">查看原对话</button>
       </template>
     </PageHeader>
 
