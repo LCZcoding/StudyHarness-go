@@ -70,7 +70,7 @@ func (s server) listAnnotations(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	targetType, targetID := r.URL.Query().Get("targetType"), r.URL.Query().Get("targetId")
-	if targetType == "DOCUMENT" {
+	if targetType == "DOCUMENT" || targetType == "SECTION" {
 		targetID = strings.ToLower(targetID)
 	}
 	if _, ok := s.annotationTarget(w, ctx, userID, targetType, targetID); !ok {
@@ -134,15 +134,15 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	document := input.TargetType == "DOCUMENT"
+	if document || input.TargetType == "SECTION" {
+		input.TargetID = strings.ToLower(input.TargetID)
+	}
 	text, ok := s.annotationTarget(w, ctx, userID, input.TargetType, input.TargetID)
 	if !ok {
 		return
 	}
 	system, scene, prompt := annotationPrompt, "ANNOTATION", topAnnotationContext(text, input.Quote, input.Question)
-	document := input.TargetType == "DOCUMENT"
-	if document {
-		input.TargetID = strings.ToLower(input.TargetID)
-	}
 	if imageURL != "" && (!document || input.ParentID != nil) {
 		platform.Error(w, http.StatusBadRequest, "图片仅用于原页整页或框选提问")
 		return
@@ -281,12 +281,6 @@ func canAddAnnotation(w http.ResponseWriter, ctx context.Context, db rowQuerier,
 	return true
 }
 
-func lockAnnotationTarget(ctx context.Context, tx *sql.Tx, userID, targetType, targetID string) error {
-	key := "annotation:" + userID + ":" + targetType + ":" + targetID
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
-	return err
-}
-
 func (s server) insertAnnotation(w http.ResponseWriter, ctx context.Context, userID string, input annotationRequest, answer string) {
 	tx, err := s.app.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -294,14 +288,18 @@ func (s server) insertAnnotation(w http.ResponseWriter, ctx context.Context, use
 		return
 	}
 	defer tx.Rollback()
-	if err := lockAnnotationTarget(ctx, tx, userID, input.TargetType, input.TargetID); err != nil {
+	if err := platform.LockAnnotationTarget(ctx, tx, userID, input.TargetType, input.TargetID); err != nil {
 		databaseError(w, err)
 		return
 	}
-	if input.TargetType == "DOCUMENT" {
+	if input.TargetType == "DOCUMENT" || input.TargetType == "SECTION" {
+		query := `SELECT EXISTS(SELECT 1 FROM t_study_document WHERE user_id=$1 AND id=$2)`
+		if input.TargetType == "SECTION" {
+			query = `SELECT EXISTS(SELECT 1 FROM t_knowledge_item WHERE user_id=$1 AND id=$2)`
+		}
+		// 模型返回后再检查目标，避免在用户已删除的资料下保存一条新批注。
 		var exists bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM t_study_document WHERE user_id=$1 AND id=$2)`,
-			userID, input.TargetID).Scan(&exists)
+		err := tx.QueryRowContext(ctx, query, userID, input.TargetID).Scan(&exists)
 		if err != nil {
 			databaseError(w, err)
 			return
@@ -397,7 +395,7 @@ func (s server) deleteAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := lockAnnotationTarget(ctx, tx, userID, target.Type, target.TargetID); err != nil {
+	if err := platform.LockAnnotationTarget(ctx, tx, userID, target.Type, target.TargetID); err != nil {
 		databaseError(w, err)
 		return
 	}

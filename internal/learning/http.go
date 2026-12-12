@@ -221,7 +221,7 @@ func (s service) beginQuizWrite(ctx context.Context, userID string) (*sql.Tx, er
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, userID); err != nil {
+	if err = platform.LockLearningWrites(ctx, tx, userID); err != nil {
 		_ = tx.Rollback()
 		return nil, err
 	}

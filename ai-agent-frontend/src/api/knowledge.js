@@ -43,6 +43,7 @@ export const uploadItem = (file, title, folderId) => {
 export const listDocuments = () => request.get('/knowledge-items')
 export const moveKnowledgeDocument = (id, folderId) =>
   request.patch(`/knowledge-items/documents/${id}/folder`, { folderId })
+export const deleteKnowledgeDocument = (id) => request.delete(`/knowledge-items/documents/${id}`)
 
 /**
  * 单章正文，阅读页用
