@@ -90,6 +90,6 @@ npm run build
 
 GitHub Actions 在 PR 和推送到 `main` 时执行 Go 构建、测试和检查，并分别运行 PostgreSQL 集成测试与前端检查。`npm test` 会运行 `scripts/verify-*.mjs`。
 
-Azure 发布工作流支持手动运行。启用自动发布后，推送到 `main` 并通过 CI 即部署同一提交的 Go 和 Vue 产物。现有 Azure 实例的首次接入步骤见 [Azure 发布配置](docs/azure-release.md)。
+Azure 发布从 GitHub Actions 手动开始。选择 `main` 并取消勾选 `verify_only` 后，工作流在 CI 通过时构建并部署同一提交的 Go 和 Vue 产物。现有 Azure 实例的接入和发布步骤见 [Azure 发布配置](docs/azure-release.md)。
 
 项目入口是 `cmd/studyharness` 和 `cmd/images-search-mcp`。StudyHarness 的 HTTP 路由通过 Gin 注册，学习业务位于 `internal/learning`，对话和批注位于 `internal/chat`，资料导入和检索位于 `internal/materials`。
