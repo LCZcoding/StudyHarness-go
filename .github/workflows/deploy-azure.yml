@@ -1,10 +1,6 @@
 name: Deploy StudyHarness to Azure
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       verify_only:
@@ -15,35 +11,24 @@ on:
 permissions:
   contents: read
 
-env:
-  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-
 concurrency:
   group: studyharness-azure-production
   cancel-in-progress: false
 
 jobs:
   checks:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'LCZcoding/StudyHarness-go' && github.ref == 'refs/heads/main'
+    if: github.repository == 'LCZcoding/StudyHarness-go' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
   package:
-    if: >-
-      ${{ !cancelled() &&
-        ((github.event_name == 'workflow_dispatch' && needs.checks.result == 'success' && !inputs.verify_only) ||
-         (github.event_name == 'workflow_run' && vars.STUDYHARNESS_AUTO_DEPLOY == 'true' &&
-          github.repository == 'LCZcoding/StudyHarness-go' &&
-          github.event.workflow_run.head_repository.full_name == github.repository &&
-          github.event.workflow_run.head_branch == 'main' &&
-          github.event.workflow_run.event == 'push' &&
-          github.event.workflow_run.conclusion == 'success')) }}
+    if: ${{ needs.checks.result == 'success' && !inputs.verify_only }}
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
@@ -75,10 +60,7 @@ jobs:
           overwrite: true
 
   deploy:
-    if: >-
-      ${{ !cancelled() &&
-         (needs.package.result == 'success' ||
-          (github.event_name == 'workflow_dispatch' && inputs.verify_only && needs.checks.result == 'success')) }}
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (inputs.verify_only || needs.package.result == 'success') }}
     needs: [checks, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -92,7 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$current" == "$RELEASE_SHA" ]]; then
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
             echo 'main advanced while this release was queued.'
@@ -132,7 +114,7 @@ jobs:
           else
             archive=release/studyharness.tar.gz
             checksum=$(sha256sum "$archive")
-            ssh "${connection[@]}" -- "$SSH_HOST" "deploy $RELEASE_SHA ${checksum%% *}" < "$archive"
+            ssh "${connection[@]}" -- "$SSH_HOST" "deploy $GITHUB_SHA ${checksum%% *}" < "$archive"
           fi
       - name: Check public HTTPS
         if: steps.revision.outputs.publish == 'true'
