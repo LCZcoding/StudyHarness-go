@@ -1,15 +1,5 @@
 <template>
-  <nav class="rail">
-    <!-- 首页入口：房子图标，比品牌缩写更直白地表达「回到主页」 -->
-    <RouterLink to="/" class="rail-logo" title="返回主页" aria-label="返回主页">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-           stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3.2 9.9 12 3.2l8.8 6.7" />
-        <path d="M5.4 9.2V19a1.6 1.6 0 0 0 1.6 1.6h10a1.6 1.6 0 0 0 1.6-1.6V9.2" />
-        <path d="M9.7 20.6v-5.4h4.6v5.4" />
-      </svg>
-    </RouterLink>
-
+  <nav class="rail" aria-label="Study Harness">
     <RouterLink
       v-for="item in items"
       :key="item.to"
@@ -21,20 +11,58 @@
       <!-- 图标用内联 SVG：不引入图标库，避免多一个依赖 -->
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
            stroke-linecap="round" stroke-linejoin="round" v-html="item.path" />
+      <span v-if="item.to === '/friends'">友链</span>
     </RouterLink>
 
     <div class="rail-foot">
-      <span class="avatar">{{ avatarText }}</span>
+      <button class="logout" type="button" @click="error = ''; dialog.showModal()" aria-label="退出登录">
+        <svg viewBox="0 0 24 24" width="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
+        </svg>
+        退出登录
+      </button>
+      <dialog ref="dialog" aria-labelledby="logout-title" @cancel="busy && $event.preventDefault()">
+        <h2 id="logout-title">退出登录？</h2>
+        <p>当前账号 · {{ currentUsername }}</p>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <div class="actions">
+          <button autofocus :disabled="busy" @click="dialog.close()">取消</button>
+          <button :disabled="busy" @click="signOut">{{ busy ? '退出中…' : '确认退出' }}</button>
+        </div>
+      </dialog>
+      <span class="avatar" :title="currentUsername">{{ avatarText }}</span>
     </div>
   </nav>
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
-import { currentUsername } from '../stores/auth.js'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { logout } from '../api/auth.js'
+import { currentUsername, clearAuth } from '../stores/auth.js'
 
 const route = useRoute()
+const router = useRouter()
+const dialog = ref(null)
+const busy = ref(false)
+const error = ref('')
+
+async function signOut() {
+  busy.value = true
+  try {
+    await logout()
+  } catch (e) {
+    if (e.response?.status !== 401) {
+      error.value = '未能退出登录，请检查网络后重试。'
+      return
+    }
+  } finally {
+    busy.value = false
+  }
+  dialog.value?.close()
+  clearAuth()
+  await router.replace('/login')
+}
 
 // path 里只放 <path> 片段，由 v-html 塞进 24×24 的 svg 画布
 const items = [
@@ -65,6 +93,11 @@ const items = [
     path: '<path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/>'
   },
   {
+    to: '/friends',
+    label: '友链',
+    path: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>'
+  },
+  {
     to: '/settings',
     label: '设置',
     path: '<path d="M4 7h16M4 17h16M9 4v6m6 4v6"/>'
@@ -90,26 +123,19 @@ const avatarText = computed(() => (currentUsername.value || '我').slice(0, 1))
   background: #fcfcfc;
 }
 
-.rail-logo {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  margin-bottom: 12px;
-  background: #0d0d0d;
-  color: #ffffff;
-  transition: background 0.16s ease, transform 0.16s ease;
-}
-.rail-logo svg {
-  width: 17px;
-  height: 17px;
-}
-.rail-logo:hover {
-  background: #26262b;
-  transform: translateY(-1px);
-}
-
+.rail { overflow-y: auto; }
+.rail-item { flex: none; }
+.rail-item[href="/friends"] { height: 50px; gap: 2px; align-content: center; font-size: 11px; color: #27272a; }
+.rail-foot { display: grid; justify-items: center; gap: 12px; }
+.logout { display: grid; justify-items: center; gap: 4px; padding: 8px 0; color: #565869; font-size: 11px; }
+.logout:hover, [role="alert"] { color: #b42318; }
+dialog { width: min(340px, 90vw); padding: 22px; border: 0; border-radius: 16px; }
+dialog::backdrop { background: #1115; }
+h2 { margin: 0; font-size: 18px; }
+p { font-size: 14px; overflow-wrap: anywhere; }
+.actions { display: flex; justify-content: end; gap: 8px; }
+.actions button { border: 1px solid #ddd; border-radius: 20px; padding: 8px 16px; }
+.actions button:last-child { background: #171717; color: white; }
 .rail-item {
   position: relative;
   width: 40px;

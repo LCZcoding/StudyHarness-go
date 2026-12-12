@@ -32,11 +32,12 @@
         />
         <p id="deepseek-key-help" class="help">
           {{ storageMode === 'session'
-            ? '你的 Key 会发送给 StudyHarness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
+            ? '你的 Key 会发送给 Study Harness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
             : 'Key 保存在当前浏览器，只发给 DeepSeek。费用计入你的 DeepSeek 账户。' }}
         </p>
         <div class="key-guidance">
-          <a href="https://api-docs.deepseek.com/zh-cn/" target="_blank" rel="noopener noreferrer">查看 DeepSeek 官方教程 · 获取 API Key ↗</a>
+          <a href="https://note.sichenai.cc/faq/get-api-key" target="_blank" rel="noopener noreferrer">查看 API Key 图文申请教程 ↗</a>
+          <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">前往 DeepSeek 开放平台 ↗</a>
           <p id="deepseek-key-disclaimer" class="help">
             <strong>免责声明。</strong> 请妥善保管自己的 API Key，按需小额充值，避免保留过高余额。模型调用费用由你的 DeepSeek 账户承担。如怀疑 Key 泄露，请立即到 DeepSeek 平台撤销并更换。
           </p>

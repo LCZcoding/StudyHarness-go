@@ -35,7 +35,16 @@ async function stubSite(page) {
     const method = route.request().method()
     const reply = json => route.fulfill({ json })
     switch (path) {
+      case '/api/auth/logout':
+        state.user = null
+        return route.fulfill({ status: 204 })
+      case '/api/auth/login':
+        state.user = 'alice'
+        return reply({ userId: state.user, username: state.user })
+      case '/api/conversations':
+        return reply({ conversations: [] })
       case '/api/auth/session':
+        if (!state.user) return route.fulfill({ status: 401 })
         return reply({ userId: state.user, username: state.user, requiresKey: true })
       case '/api/settings/ai':
         return reply({ requiresKey: true, configured: false })
@@ -47,10 +56,11 @@ async function stubSite(page) {
       case '/api/site/activity':
         return reply({ uv: 3, pv: 8, daily: [{ date: '2026-12-12', uv: 3, pv: 8 }] })
       case '/api/material-folders':
+        return reply(state.folders || [])
       case '/api/annotations':
         return reply([])
       case '/api/study-documents':
-        return reply(state.original ? [pdf] : [])
+        return reply(state.original ? state.documents || [pdf] : [])
       case '/api/study-documents/' + pdf.id:
         if (method === 'DELETE') {
           state.original = false
@@ -197,16 +207,16 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
   await page.getByRole('link', { name: '打开批注' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   await expect(page.getByLabel('可选中的页面文字')).toContainText('Study materials')
-  await page.getByRole('link', { name: '← 资料库', exact: true }).click()
+  await page.getByRole('link', { name: '← 返回', exact: true }).click()
   const cache = page.locator('details.cache')
-  await cache.locator('summary').click()
+  await cache.locator(':scope > summary').click()
   await expect(cache).toContainText(filename)
   await expect(cache).toContainText('1 份')
 
   await page.getByRole('link', { name: '打开批注' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   expect(state.downloads).toBe(1)
-  await page.getByRole('link', { name: '← 资料库', exact: true }).click()
+  await page.getByRole('link', { name: '← 返回', exact: true }).click()
   state.user = 'bob'
   await page.reload()
   await expect(cache).toContainText('0 份')
@@ -217,7 +227,7 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
   await page.getByRole('button', { name: '删除 ' + filename }).click()
   await page.getByRole('button', { name: '永久删除' }).click()
   await expect(page.getByRole('link', { name: '打开批注' })).toHaveCount(0)
-  await cache.locator('summary').click()
+  await cache.locator(':scope > summary').click()
   await expect(cache).toContainText(filename)
   await cache.getByRole('button', { name: '删除缓存' }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()
@@ -245,7 +255,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
   expect(state.uploaded.sourceFilename).toBe('公式复习.md')
 
   await page.goto('/settings')
-  await expect(page.getByRole('link', { name: /DeepSeek 官方教程/ })).toHaveAttribute('href', 'https://api-docs.deepseek.com/zh-cn/')
+  await expect(page.getByRole('link', { name: /图文申请教程/ })).toHaveAttribute('href', 'https://note.sichenai.cc/faq/get-api-key')
   await expect(page.getByText('免责声明。')).toBeVisible()
   await expect(page.getByRole('heading', { name: '站点活跃统计' })).toBeVisible()
   await expect(page.getByText('独立访客 UV')).toBeVisible()
@@ -277,4 +287,80 @@ test('章节资料删除须二次确认，并关闭其他标签页里同一份�
   await expect(remove).toHaveCount(0)
   expect(state.chapterDeletes).toBe(1)
   await expect(reader).toHaveURL(/\/materials$/)
+})
+
+test('公开友链、密码显隐、登录首页和退出确认', async ({ page }) => {
+  const state = await stubSite(page)
+  state.user = null
+  await page.setViewportSize({ width: 390, height: 760 })
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByRole('link', { name: /浏览友链/ }).click()
+  await expect(page.getByRole('heading', { name: '友链' })).toBeVisible()
+  await page.getByText('← 返回').click()
+  await page.getByText('去注册').click()
+  await page.getByRole('button', { name: '显示确认密码' }).click()
+  await expect(page.getByPlaceholder('再输入一次密码')).toHaveAttribute('type', 'text')
+  await expect(page.getByPlaceholder('请输入密码')).toHaveAttribute('type', 'password')
+  await page.getByText('← 返回').click()
+  await page.getByPlaceholder('请输入用户名').fill('alice')
+  const password = page.getByPlaceholder('请输入密码')
+  await password.fill('mock-value')
+  await page.getByRole('button', { name: '显示密码' }).click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await expect(password).toHaveValue('mock-value')
+  await page.getByRole('button', { name: '隐藏密码' }).click()
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL(/\/guide$/)
+  await expect(page.getByText('导数的几何意义是什么？')).toBeVisible()
+  await page.getByRole('link', { name: '友链' }).click()
+  await page.getByText('← 返回').click()
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await page.getByText('取消').click()
+  expect(state.user).toBe('alice')
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await page.getByText('确认退出').click()
+  await expect(page).toHaveURL(/\/login$/)
+  expect(state.user).toBeNull()
+})
+
+test('同名缓存按资料库分组，阅读后返回原文件夹', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'a', name: '数学' }, { id: 'b', name: '英语' }]
+  state.documents = [{ ...pdf, folderId: 'a' }, { ...pdf, id: 'other', folderId: 'b' }]
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '数学' }).click()
+  await page.getByRole('link', { name: '打开批注' }).click()
+  await expect(page.locator('canvas')).toBeVisible()
+  await page.getByText('← 返回').click()
+  await expect(page).toHaveURL(/materials\?folder=a$/)
+  await page.evaluate(async doc => {
+    const { saveCachedDocument } = await import('/src/utils/documentCache.js')
+    await saveCachedDocument('alice', doc, new Blob(['sample']), () => true)
+  }, state.documents[1])
+  await page.locator('.cache > summary').click()
+  const groups = page.locator('.cache .group')
+  await expect(groups).toHaveCount(2)
+  await groups.filter({ hasText: '英语' }).getByText('删除缓存').click()
+  await expect(page.getByRole('dialog')).toContainText('英语 / ' + filename)
+  await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByText('← 返回').click()
+  await expect(page).toHaveURL(/\/materials$/)
+})
+
+test('登录前查看友链后仍能恢复指定资料夹', async ({ page }) => {
+  const state = await stubSite(page)
+  state.user = null
+  state.folders = [{ id: 'math', name: '数学' }]
+  await page.goto('/materials?folder=math')
+  await page.getByRole('link', { name: /浏览友链/ }).click()
+  await page.getByText('← 返回').click()
+  await page.getByPlaceholder('请输入用户名').fill('alice')
+  await page.getByPlaceholder('请输入密码').fill('example')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '数学' })).toBeVisible()
+  await page.getByText('← 返回').click()
+  await expect(page).toHaveURL(/\/materials$/)
+  await page.getByText('← 返回').click()
+  await expect(page).toHaveURL(/\/guide$/)
 })

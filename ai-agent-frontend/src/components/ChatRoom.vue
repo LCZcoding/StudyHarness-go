@@ -3,7 +3,6 @@
     <!-- 顶部：会话信息 -->
     <header class="chat-header">
       <div class="h-left">
-        <RouterLink to="/" class="back" title="返回应用中心">←</RouterLink>
         <div class="avatar"><BrandMark /></div>
         <div class="title-box">
           <h1>{{ title }}</h1>
@@ -561,20 +560,6 @@ onBeforeUnmount(closeSource)
   min-width: 0;
 }
 
-.back {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  color: var(--ink-soft);
-  font-size: 15px;
-  transition: background 0.16s ease;
-}
-.back:hover {
-  background: var(--user-bubble);
-  color: var(--text);
-}
 
 .avatar {
   flex: none;

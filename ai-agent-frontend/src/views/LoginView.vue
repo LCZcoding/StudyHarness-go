@@ -1,8 +1,8 @@
 <template>
   <div class="login">
     <header class="topbar">
-      <span class="brand">AI AGENT STUDY</span>
-      <RouterLink to="/" class="back">← 返回应用中心</RouterLink>
+      <BackLink v-if="isRegister" @return="toggleMode" />
+      <span class="brand">Study Harness</span>
     </header>
 
     <main class="card">
@@ -24,25 +24,10 @@
           />
         </label>
 
-        <label class="field">
-          <span>密码</span>
-          <input
-            v-model="password"
-            type="password"
-            :autocomplete="isRegister ? 'new-password' : 'current-password'"
-            placeholder="请输入密码"
-          />
-        </label>
-
-        <label v-if="isRegister" class="field">
-          <span>确认密码</span>
-          <input
-            v-model="confirm"
-            type="password"
-            autocomplete="new-password"
-            placeholder="再输入一次密码"
-          />
-        </label>
+        <PasswordField :key="mode" v-model="password" label="密码" placeholder="请输入密码"
+                       :autocomplete="isRegister ? 'new-password' : 'current-password'" />
+        <PasswordField v-if="isRegister" v-model="confirm" label="确认密码"
+                       autocomplete="new-password" placeholder="再输入一次密码" />
 
         <div v-if="needsCaptcha" class="captcha">
           <label class="field">
@@ -73,6 +58,7 @@
           {{ submitText }}
         </button>
       </form>
+      <RouterLink v-if="!isRegister" class="friends-link" to="/friends">浏览友链 ↗</RouterLink>
 
       <p class="switch">
         {{ isRegister ? '已有账号？' : '还没有账号？' }}
@@ -83,6 +69,8 @@
 </template>
 
 <script setup>
+import BackLink from '../components/BackLink.vue'
+import PasswordField from '../components/PasswordField.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCaptcha, login, register } from '../api/auth.js'
@@ -172,7 +160,7 @@ async function submit() {
       : await login(username.value, password.value, proof)
     setAuth({ ...session, username: session.username || username.value })
     // 原来写死 router.push('/')；改成回到"被打断前想去的地方"，没有就回首页
-    router.push(safeRedirect(route.query.redirect))
+    router.replace(safeRedirect(route.query.redirect))
   } catch (e) {
     const data = e.response?.data
     error.value = data?.message || (isRegister.value ? '注册失败，请稍后重试' : '登录失败，请稍后重试')
@@ -202,6 +190,8 @@ function safeRedirect(target) {
   --ink-dim: #8e8ea0;
 
   height: 100%;
+  overflow: auto;
+  padding-bottom: 24px;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -220,16 +210,19 @@ function safeRedirect(target) {
   font-weight: 600;
   letter-spacing: 0.2px;
 }
-.back {
-  font-size: 12.5px;
-  color: var(--ink-dim);
+.friends-link {
+  margin-top: 12px;
+  padding: 11px;
+  border: 1px solid #ccc;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
 }
-.back:hover {
-  color: var(--ink);
-}
+.friends-link:hover { background: #f2f2f2; border-color: #999; }
 
 .card {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   justify-content: center;
