@@ -196,6 +196,7 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"post", "/knowledge-items", "添加文本资料", "201", false, false},
 		{"post", "/knowledge-items/upload", "上传资料", "201", false, false},
 		{"patch", "/knowledge-items/documents/{id}/folder", "移动章节资料", "204", false, false},
+		{"delete", "/knowledge-items/documents/{id}", "删除章节资料及关联学习记录", "204", false, false},
 		{"get", "/material-folders", "查询资料文件夹", "200", false, false},
 		{"post", "/material-folders", "创建资料文件夹", "201", false, false},
 		{"patch", "/material-folders/{id}", "重命名资料文件夹", "200", false, false},

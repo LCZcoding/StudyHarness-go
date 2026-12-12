@@ -64,7 +64,8 @@ const routes = [
         meta: { requiresAuth: true }
       },
       {
-        path: 'materials/document/:documentId',
+        path: 'materials/documents/:documentId',
+        alias: 'materials/document/:documentId',
         name: 'study-document',
         component: () => import('../views/StudyDocumentView.vue'),
         meta: { requiresAuth: true }

@@ -194,6 +194,13 @@ func (s service) saveSelfTest(ctx context.Context, userID string, item material,
 		return quizResponse[question]{}, false, err
 	}
 	defer tx.Rollback()
+	exists, err := materialExists(ctx, tx, userID, item.id)
+	if err != nil {
+		return quizResponse[question]{}, false, err
+	}
+	if !exists {
+		return quizResponse[question]{}, false, forbidden("资料不存在或无权访问")
+	}
 	reusable, err := unfinishedSelfTest(ctx, tx, userID, item.id)
 	if err != nil {
 		return quizResponse[question]{}, false, err
@@ -230,6 +237,13 @@ func (s service) saveSelfTest(ctx context.Context, userID string, item material,
 		quiz.Questions = append(quiz.Questions, q)
 	}
 	return quiz, false, tx.Commit()
+}
+
+func materialExists(ctx context.Context, tx *sql.Tx, userID, itemID string) (bool, error) {
+	var exists bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM t_knowledge_item WHERE user_id=$1 AND id=$2)`,
+		userID, itemID).Scan(&exists)
+	return exists, err
 }
 
 func copyQuestion(ctx context.Context, tx *sql.Tx, conversationID string, source questionSource) (question, error) {

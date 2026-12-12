@@ -82,13 +82,15 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import AnnotatableDoc from '../components/AnnotatableDoc.vue'
 import { getSection, listDocuments } from '../api/knowledge.js'
 import { generate as generateQuiz } from '../api/quiz.js'
 import { redirectOn401, messageOf } from '../utils/apiError.js'
+import { currentUserId } from '../stores/auth.js'
+import { watchDocumentEvents } from '../utils/documentCache.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -109,7 +111,7 @@ const subtitle = computed(() => {
 
 // 当前章节所属文档：用于「第 N / M 章」与上一章 / 下一章
 const doc = computed(() =>
-  docs.value.find((d) => d.docTitle === detail.value?.docTitle) || null
+  docs.value.find(d => d.sections.some(section => section.knowledgeItemId === detail.value?.knowledgeItemId)) || null
 )
 const currentIndex = computed(() => {
   if (!doc.value || !detail.value) return -1
@@ -172,7 +174,7 @@ async function load(id) {
 
 function goSection(section) {
   if (!section) return
-  router.push({ name: 'section-read', params: { knowledgeItemId: section.knowledgeItemId } })
+  router.push({ name: 'section-read', params: { knowledgeItemId: section.knowledgeItemId }, query: { folder: route.query.folder } })
 }
 
 async function detect() {
@@ -191,6 +193,17 @@ async function detect() {
 }
 
 const formatChars = (chars) => `${Number(chars || 0).toLocaleString('zh-CN')} 字`
+
+let stopDocumentEvents
+onMounted(() => {
+  stopDocumentEvents = watchDocumentEvents(event => {
+    if (event?.type === 'knowledge-document' && event.account === currentUserId.value &&
+      Array.isArray(event.sectionIds) && event.sectionIds.includes(route.params.knowledgeItemId)) {
+      void router.replace({ name: 'materials', query: { folder: route.query.folder } })
+    }
+  })
+})
+onBeforeUnmount(() => stopDocumentEvents?.())
 
 watch(
   () => route.params.knowledgeItemId,

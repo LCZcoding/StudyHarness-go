@@ -75,6 +75,7 @@ func Register(api *gin.RouterGroup, app *platform.App, dataDir string) {
 	platform.GET(items, "", c.list)
 	platform.GET(items, "/:knowledgeItemId", c.detail)
 	items.PATCH("/documents/:id/folder", platform.HTTP(c.moveKnowledgeDocument))
+	items.DELETE("/documents/:id", platform.HTTP(c.deleteKnowledgeDocument))
 	folders := api.Group("/material-folders")
 	platform.GET(folders, "", c.listFolders)
 	folders.POST("", platform.HTTP(c.createFolder))

@@ -2,7 +2,10 @@ package materials
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -140,6 +143,16 @@ func indexSection(ctx context.Context, app *platform.App, id, userID, title, con
 		return err
 	}
 	defer tx.Rollback()
+	// 向量化期间资料可能已被删除。先锁住仍存在的章节，再写向量，避免留下可召回的孤立内容。
+	var exists string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM t_knowledge_item WHERE user_id=$1 AND id=$2 FOR KEY SHARE`,
+		userID, id).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	for i, ch := range chunks {
 		metadata, err := json.Marshal(struct {
 			UserID          string `json:"userId"`
@@ -157,6 +170,17 @@ func indexSection(ctx context.Context, app *platform.App, id, userID, title, con
 		}
 	}
 	return tx.Commit()
+}
+
+func deleteSectionVectors(ctx context.Context, tx *sql.Tx, user string, ids driver.Valuer) error {
+	// Java 资料可能已建立向量，即使本次 Go 部署暂时关闭 RAG，也要清除这些向量。
+	var available bool
+	if err := tx.QueryRowContext(ctx, `SELECT to_regclass('public.vector_store') IS NOT NULL`).Scan(&available); err != nil || !available {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM public.vector_store
+		WHERE metadata->>'userId'=$1 AND metadata->>'knowledgeItemId'=ANY($2::text[])`, user, ids)
+	return err
 }
 
 func vectorValue(vector []float64) (string, error) {

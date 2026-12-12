@@ -333,7 +333,7 @@ func (c controller) deleteOriginal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	// 与写入原页批注共用事务锁，避免删除后仍写入此前生成的批注。
-	_, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "annotation:"+user+":DOCUMENT:"+doc.ID)
+	err = platform.LockAnnotationTarget(ctx, tx, user, "DOCUMENT", doc.ID)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, `DELETE FROM t_annotation WHERE user_id=$1 AND target_type='DOCUMENT' AND target_id=$2`, user, doc.ID)
 	}

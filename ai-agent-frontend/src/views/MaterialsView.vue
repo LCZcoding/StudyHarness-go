@@ -101,6 +101,8 @@
               <button v-if="doc.documentId" type="button" class="btn ghost sm" :aria-label="`移动 ${doc.docTitle}`"
                 :disabled="folderLoading"
                 @click="openMove(doc, 'knowledge')">移动</button>
+              <button type="button" class="btn ghost sm delete-action" :aria-label="`删除 ${doc.docTitle}`"
+                @click="openDelete(doc, 'knowledge')">删除</button>
             </div>
           </header>
 
@@ -173,8 +175,11 @@
       aria-describedby="delete-description" @cancel.prevent="closeDelete">
       <form v-if="documentToDelete" @submit.prevent="confirmDelete">
         <h3 id="delete-title">永久删除文件</h3>
-        <p id="delete-description" class="delete-description">
-          将永久删除服务器上的「{{ documentToDelete.filename }}」及其中的批注和追问。浏览器缓存可在资料库中单独清理。
+        <p v-if="documentToDelete.kind === 'knowledge'" id="delete-description" class="delete-description">
+          将永久删除「{{ documentToDelete.document.docTitle }}」的 {{ documentToDelete.document.sectionCount }} 个章节，以及关联的批注、追问、测验题目、作答记录、求助和复习排期。
+        </p>
+        <p v-else id="delete-description" class="delete-description">
+          将永久删除服务器上的「{{ documentToDelete.document.filename }}」及其中的批注和追问。浏览器缓存可在资料库中单独清理。
         </p>
         <p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p>
         <div class="dialog-foot">
@@ -266,7 +271,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import DocumentCacheManager from '../components/DocumentCacheManager.vue'
-import { listDocuments, createItem, uploadItem, moveKnowledgeDocument } from '../api/knowledge.js'
+import { listDocuments, createItem, uploadItem, moveKnowledgeDocument, deleteKnowledgeDocument } from '../api/knowledge.js'
 import {
   deleteStudyDocument, importStudyDocument, listStudyDocuments, moveStudyDocument
 } from '../api/studyDocuments.js'
@@ -274,7 +279,9 @@ import { listMaterialFolders, createMaterialFolder, renameMaterialFolder } from 
 import { guide as requestPracticeGuide } from '../api/practice.js'
 import { redirectOn401, messageOf } from '../utils/apiError.js'
 import { currentUserId } from '../stores/auth.js'
-import { announceStudyDocumentDeletion, saveCachedDocument } from '../utils/documentCache.js'
+import {
+  announceKnowledgeDocumentDeletion, announceStudyDocumentDeletion, saveCachedDocument, watchDocumentEvents
+} from '../utils/documentCache.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -407,8 +414,8 @@ const documentToDelete = ref(null)
 const deleteBusy = ref(false)
 const deleteError = ref('')
 
-async function openDelete(document) {
-  documentToDelete.value = document
+async function openDelete(document, kind = 'original') {
+  documentToDelete.value = { document, kind }
   deleteError.value = ''
   documentStatus.value = ''
   await nextTick()
@@ -422,13 +429,19 @@ function closeDelete() {
 }
 
 async function confirmDelete() {
-  const document = documentToDelete.value
-  if (!document || deleteBusy.value) return
+  if (!documentToDelete.value || deleteBusy.value) return
+  const { document, kind } = documentToDelete.value
+  const knowledge = kind === 'knowledge'
   const userId = currentUserId.value
   deleteBusy.value = true
   deleteError.value = ''
   try {
-    await deleteStudyDocument(document.id)
+    if (knowledge) {
+      // 旧资料可能没有文档 ID，可使用组内的首个章节 ID。
+      await deleteKnowledgeDocument(document.documentId || document.sections[0].knowledgeItemId)
+    } else {
+      await deleteStudyDocument(document.id)
+    }
   } catch (e) {
     if (!redirectOn401(e, router, route)) {
       deleteError.value = messageOf(e, '删除失败，请刷新资料库后重试')
@@ -437,10 +450,21 @@ async function confirmDelete() {
   } finally {
     deleteBusy.value = false
   }
-  studyDocuments.value = studyDocuments.value.filter(item => item.id !== document.id)
-  documentStatus.value = `已删除「${document.filename}」`
+  if (knowledge) {
+    const sections = document.sections.map(section => section.knowledgeItemId)
+    removeKnowledgeDocuments(sections)
+    announceKnowledgeDocumentDeletion(userId, sections)
+  } else {
+    studyDocuments.value = studyDocuments.value.filter(item => item.id !== document.id)
+    announceStudyDocumentDeletion(userId, document.id)
+  }
+  documentStatus.value = `已删除「${knowledge ? document.docTitle : document.filename}」`
   closeDelete()
-  announceStudyDocumentDeletion(userId, document.id)
+}
+
+function removeKnowledgeDocuments(sectionIds) {
+  const removed = new Set(sectionIds)
+  docs.value = docs.value.filter(document => !document.sections.some(section => removed.has(section.knowledgeItemId)))
 }
 
 async function onDocumentPicked(event) {
@@ -667,7 +691,16 @@ const formatChars = (chars) => `${Number(chars || 0).toLocaleString('zh-CN')} �
 onMounted(load)
 onMounted(loadStudyDocuments)
 onMounted(loadFolders)
+let stopDocumentEvents
+onMounted(() => {
+  stopDocumentEvents = watchDocumentEvents(event => {
+    if (event?.type === 'knowledge-document' && event.account === currentUserId.value && Array.isArray(event.sectionIds)) {
+      removeKnowledgeDocuments(event.sectionIds)
+    }
+  })
+})
 onBeforeUnmount(stopElapsed)
+onBeforeUnmount(() => stopDocumentEvents?.())
 </script>
 
 <style scoped>

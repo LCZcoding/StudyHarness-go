@@ -56,8 +56,12 @@ func (s service) attempt(ctx context.Context, userID string, questionID int64, a
 	defer tx.Rollback()
 
 	result := attemptResult{grading: assessment}
-	if err := tx.QueryRowContext(ctx, `select count(*)+1 from t_test_record where question_id=$1`, questionID).
-		Scan(&result.AttemptNo); err != nil {
+	err = tx.QueryRowContext(ctx, `select count(r.id)+1 from t_question q
+		left join t_test_record r on r.question_id=q.id where q.id=$1 group by q.id`, questionID).Scan(&result.AttemptNo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return attemptResult{}, forbidden("题目不存在或无权访问")
+	}
+	if err != nil {
 		return attemptResult{}, err
 	}
 	if result.AttemptNo > 2 {
@@ -204,8 +208,13 @@ func (s service) help(ctx context.Context, userID string, questionID int64, user
 		return "", err
 	}
 	defer tx.Rollback()
-	// 更新会话取得行锁，后续写入的同一组问答在事务内保持相邻。
-	if _, err = tx.ExecContext(ctx, `update t_question set help_used=true where id=$1`, questionID); err != nil {
+	// 更新题目取得行锁。题目在模型返回前被删除时，不再写入求助记录。
+	var current int64
+	err = tx.QueryRowContext(ctx, `update t_question set help_used=true where id=$1 returning id`, questionID).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", forbidden("题目不存在或无权访问")
+	}
+	if err != nil {
 		return "", err
 	}
 	if _, err = tx.ExecContext(ctx, `

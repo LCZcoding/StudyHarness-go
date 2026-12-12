@@ -4,7 +4,8 @@ const filename = '期末复习.pdf'
 const pdfID = '1a8ed545-b5b3-458e-a731-474583afd709'
 const sectionID = 'df7ce425-1c69-429f-8d65-12e15e684d26'
 const pdf = { id: pdfID, filename, format: 'PDF', pageCount: 1, folderId: '' }
-const markdown = '# 公式复习\n\n内联 $E=mc^2$。\n\n$$\n\\frac{1}{2}\n$$\n\n`$literal$`'
+const markdown = '# 公式复习\n\n内联 $E=mc^2$，也可用 \\(x^2\\)。\n\n' +
+  '$$\n\\frac{1}{2}\n$$\n\n\\[\n\\sum_{n=1}^{3} n\n\\]\n\n`$literal$`'
 const friendURL = 'https://www.bitfoundrynest.xyz/notes'
 
 function samplePDF() {
@@ -28,7 +29,7 @@ function samplePDF() {
 }
 
 async function stubSite(page) {
-  const state = { user: 'alice', original: true, downloads: 0, visits: 0, uploaded: null }
+  const state = { user: 'alice', original: true, downloads: 0, visits: 0, uploaded: null, chapterDeletes: 0 }
   await page.route('/api/**', async route => {
     const path = new URL(route.request().url()).pathname
     const method = route.request().method()
@@ -69,10 +70,15 @@ async function stubSite(page) {
           sections: [{ knowledgeItemId: sectionID, title: '公式复习', sectionNo: 1, chars: markdown.length }]
         }] : [])
       case '/api/knowledge-items/' + sectionID:
-        return reply({
+        return state.uploaded ? reply({
           knowledgeItemId: sectionID, title: '公式复习', docTitle: '公式复习', content: markdown,
           chars: markdown.length, sectionNo: 1
-        })
+        }) : route.fulfill({ status: 403 })
+      case '/api/knowledge-items/documents/' + sectionID:
+        if (method !== 'DELETE') return route.fulfill({ status: 405 })
+        state.chapterDeletes++
+        state.uploaded = null
+        return route.fulfill({ status: 204 })
       default:
         return route.fulfill({ status: 404 })
     }
@@ -127,8 +133,9 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
   })
   await page.getByRole('button', { name: '开始学习' }).click()
-  await expect(page.locator('.doc-body .katex')).toHaveCount(2)
-  await expect(page.locator('.doc-body .katex-display')).toBeVisible()
+  await expect(page.locator('.doc-body .katex')).toHaveCount(4)
+  await expect(page.locator('.doc-body .katex-display')).toHaveCount(2)
+  await expect(page.locator('.doc-body .katex-display').first()).toBeVisible()
   await expect(page.locator('.doc-body code')).toHaveText('$literal$')
   expect(state.uploaded.sourceFilename).toBe('公式复习.md')
 
@@ -139,4 +146,30 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
   await expect(page.getByText('独立访客 UV')).toBeVisible()
   await expect(page.getByText('页面访问 PV')).toBeVisible()
   expect(state.visits).toBeGreaterThanOrEqual(4)
+})
+
+test('章节资料删除须二次确认，并关闭其他标签页里同一份资料的阅读页', async ({ page }) => {
+  const state = await stubSite(page)
+  state.uploaded = { title: '公式复习' }
+  const reader = await page.context().newPage()
+  const readerState = await stubSite(reader)
+  readerState.uploaded = state.uploaded
+  await reader.goto('/materials/' + sectionID)
+  await expect(reader.locator('.doc-body .katex')).toHaveCount(4)
+
+  await page.goto('/materials')
+  const remove = page.getByRole('button', { name: '删除 公式复习', exact: true })
+  await remove.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('「公式复习」的 1 个章节')
+  await expect(dialog).toContainText('作答记录')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  expect(state.chapterDeletes).toBe(0)
+  await expect(remove).toBeVisible()
+  await remove.click()
+  await dialog.getByRole('button', { name: '永久删除' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '已删除「公式复习」' })).toBeVisible()
+  await expect(remove).toHaveCount(0)
+  expect(state.chapterDeletes).toBe(1)
+  await expect(reader).toHaveURL(/\/materials$/)
 })

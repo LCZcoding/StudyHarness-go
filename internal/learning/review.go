@@ -119,6 +119,12 @@ func (s service) saveReview(ctx context.Context, userID string, interleaved inte
 		return quizResponse[question]{}, badRequest("现在没有到期需要复习的题")
 	}
 	includeInterleaved := interleaved.itemID != "" && interleaved.document != due[0].document
+	if includeInterleaved {
+		includeInterleaved, err = materialExists(ctx, tx, userID, interleaved.itemID)
+		if err != nil {
+			return quizResponse[question]{}, err
+		}
+	}
 	if includeInterleaved && len(due) > 2 {
 		due = due[:2]
 	}

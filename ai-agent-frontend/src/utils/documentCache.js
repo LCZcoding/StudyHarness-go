@@ -91,6 +91,10 @@ export function announceStudyDocumentDeletion(account, documentId) {
   announce({ type: 'document', account, documentId })
 }
 
+export function announceKnowledgeDocumentDeletion(account, sectionIds) {
+  announce({ type: 'knowledge-document', account, sectionIds })
+}
+
 export function watchDocumentEvents(listener) {
   if (typeof BroadcastChannel === 'undefined') return () => {}
   const channel = new BroadcastChannel(channelName)
