@@ -106,6 +106,7 @@ func (p *documentPreviews) convert(ctx context.Context, format string, data []by
 	}
 	executable, err := exec.LookPath(command)
 	if err != nil {
+		slog.Error("slide preview unavailable", "format", format, "error", err)
 		return nil, errOfficeMissing
 	}
 	work, err := os.MkdirTemp("", "study-slides-")
@@ -137,11 +138,15 @@ func (p *documentPreviews) convert(ctx context.Context, format string, data []by
 	cmd := exec.CommandContext(conversion, executable, "-env:UserInstallation="+profile.String(),
 		"--headless", "--nologo", "--nodefault", "--norestore",
 		"--convert-to", filter, "--outdir", work, source)
+	// systemd 服务账号可能没有可写的家目录，将 dconf 等缓存限制在本次转换目录。
+	cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(work, "cache"))
 	if err := cmd.Run(); err != nil {
+		slog.Warn("slide conversion failed", "format", format, "error", err, "timeout", conversion.Err() == context.DeadlineExceeded)
 		return nil, errSlide
 	}
 	file, err := os.Open(filepath.Join(work, "slides.pdf"))
 	if errors.Is(err, os.ErrNotExist) {
+		slog.Warn("slide conversion produced no PDF", "format", format)
 		return nil, errSlide
 	}
 	if err != nil {

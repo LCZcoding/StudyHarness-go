@@ -57,6 +57,30 @@ func decodeAnnotation(w http.ResponseWriter, r *http.Request, input *annotationR
 	return "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data), true
 }
 
+// 按 PDF.js 的 UTF-16 偏移校验局部文字，无需重新加载整份原件。
+type selectionContext struct {
+	Start int    `json:"start"`
+	Text  string `json:"text"`
+}
+
+func (c selectionContext) matches(key, quote string) bool {
+	parts := strings.Split(key, "-")
+	if len(parts) != 4 || parts[2] != "t" {
+		return false
+	}
+	offset, err := strconv.Atoi(parts[3])
+	if err != nil || c.Start < 0 || c.Start > offset || offset-c.Start > 300 {
+		return false
+	}
+	before := offset - c.Start
+	length := platform.TextLen(c.Text)
+	if length > before+platform.TextLen(quote)+300 || c.Start+length > 80000 {
+		return false
+	}
+	prefix := truncate(c.Text, before)
+	return platform.TextLen(prefix) == before && strings.HasPrefix(c.Text[len(prefix):], quote)
+}
+
 func documentAnchor(key, pageCount string) (int, bool, bool) {
 	parts := strings.Split(key, "-")
 	if len(parts) < 3 || parts[0] != "p" {

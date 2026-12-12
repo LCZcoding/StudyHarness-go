@@ -16,6 +16,17 @@ import (
 	_ "github.com/lib/pq"
 )
 
+func TestSelectionContext(t *testing.T) {
+	c := selectionContext{Start: 50, Text: "PCA📚PCA降维"}
+	if !c.matches("p-1-t-55", "PCA") || c.matches("p-1-t-54", "PCA") || c.matches("p-1-t-49", "PCA") {
+		t.Fatal("expected exact UTF-16 selection offset")
+	}
+	c.Text = "PCA" + strings.Repeat("字", 301)
+	if c.matches("p-1-t-50", "PCA") {
+		t.Fatal("accepted oversized context")
+	}
+}
+
 func TestChatValidationPrecedesAuthentication(t *testing.T) {
 	mux := gin.New()
 	Register(mux.Group("/api"), &platform.App{})
