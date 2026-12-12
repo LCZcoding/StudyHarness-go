@@ -83,10 +83,19 @@ async function stubSite(page) {
 test('课件预览服务返回 503 时提示检查转换器', async ({ page }) => {
   await stubSite(page)
   await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, format: 'PPTX' } }))
-  await page.route('**/preview-pdf', route => route.fulfill({ status: 503 }))
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  await page.route('**/preview-pdf', async route => {
+    await waiting
+    await route.fulfill({ status: 503 })
+  })
   await page.goto('/materials')
   await page.getByRole('link', { name: '打开批注' }).click()
+  await expect(page.getByRole('progressbar', { name: '正在准备页面预览' })).toBeVisible()
+  await expect(page.getByText(/已等待 [1-9]\d* 秒/)).toBeVisible()
+  release()
   await expect(page.getByRole('alert')).toContainText('LibreOffice Impress')
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
 })
 
 test('原页划词请求带上同页文字和准确偏移', async ({ page }) => {

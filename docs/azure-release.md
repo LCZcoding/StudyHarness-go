@@ -12,7 +12,11 @@ sudo awk '/\/preview-pdf/ {print $4,$5,$9}' /var/log/nginx/access.log | tail -20
 (cd /opt/studyharness && sudo -u "$(systemctl show -p User --value studyharness)" /usr/bin/soffice --version)
 ```
 
-预览返回 503 时先查转换器路径和执行权限。422 表示转换失败或预览超出限制。200 或 206 表示已返回预览数据。客户端命中本地缓存时可能没有新的请求。
+预览返回 503 时先查转换器路径和执行权限。422 表示转换失败或预览超出限制，504 表示超时。200 或 206 表示已返回预览数据。客户端命中本地缓存时可能没有新的请求。
+
+线上保留通用 `/api/` 代理和站点 6 MiB 默认限制，在独立的 `location = /api/study-documents` 中沿用相同 HTTP 代理和转发头，设置 `client_max_body_size 51m;` 和 `proxy_read_timeout 330s;`。Go 限制原件 50 MiB，额外 1 MiB 留给表单。413 属于请求体过大，已有课件的 GET 预览不受此限制。
+
+LibreOffice 子进程与网站共享内存额度。当前实例使用 `MemoryHigh=256M` 和 `MemoryMax=384M`，可通过 `systemctl show studyharness -p MemoryHigh -p MemoryMax -p MemorySwapCurrent` 核对。若转换缓慢，检查服务 cgroup 的 memory.events 和交换空间，大课件应单独验证。
 
 ## 配置 GitHub 环境
 

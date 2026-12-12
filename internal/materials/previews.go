@@ -23,6 +23,7 @@ const pageLimit = 200
 
 var errOfficeMissing = errors.New("课件预览暂不可用，请联系管理员检查 LibreOffice Impress")
 var errSlide = errors.New("课件解析失败，请确认文件完整且未加密")
+var errSlideTimeout = errors.New("课件转换超时，请稍后重试或拆分文件")
 var errPages = errors.New("文件须包含 1 至 200 页")
 var errPreviewSize = errors.New("生成的课件预览过大，请拆分文件后再上传")
 
@@ -132,7 +133,7 @@ func (p *documentPreviews) convert(ctx context.Context, format string, data []by
 		profilePath = "/" + profilePath
 	}
 	profile := url.URL{Scheme: "file", Path: profilePath}
-	conversion, cancel := context.WithTimeout(ctx, 45*time.Second)
+	conversion, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	filter := `pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}`
 	cmd := exec.CommandContext(conversion, executable, "-env:UserInstallation="+profile.String(),
@@ -142,6 +143,9 @@ func (p *documentPreviews) convert(ctx context.Context, format string, data []by
 	cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(work, "cache"))
 	if err := cmd.Run(); err != nil {
 		slog.Warn("slide conversion failed", "format", format, "error", err, "timeout", conversion.Err() == context.DeadlineExceeded)
+		if conversion.Err() == context.DeadlineExceeded {
+			return nil, errSlideTimeout
+		}
 		return nil, errSlide
 	}
 	file, err := os.Open(filepath.Join(work, "slides.pdf"))
