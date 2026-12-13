@@ -2,7 +2,7 @@
   <header class="topbar">
     <div class="topbar-text">
       <div class="eyebrow">{{ eyebrow }}</div>
-      <h1 class="title">{{ title }}</h1>
+      <h1 class="title">{{ title }}<slot name="title-extra" /></h1>
       <p class="subtitle">{{ subtitle }}</p>
     </div>
     <div class="top-actions">

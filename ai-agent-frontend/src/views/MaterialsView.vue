@@ -5,6 +5,9 @@
       title="学习资料"
       subtitle="按课程或主题整理讲义、PDF 和 PPT。"
     >
+      <template #title-extra>
+        <span class="reading-label">资料阅读与AI批注</span>
+      </template>
       <template #actions>
         <button
           type="button" class="btn ghost" :disabled="importing || !canAddMaterial"
@@ -48,9 +51,6 @@
             </div>
 
             <section v-if="group.pages.length" class="doc imported">
-              <header class="doc-head">
-                <h2 class="doc-title">资料阅读与AI批注</h2>
-              </header>
               <ul class="sections">
                 <li v-for="doc in group.pages" :key="doc.id" class="section imported-row">
                   <span class="format">{{ doc.format }}</span>
@@ -871,7 +871,15 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .folder-ops :is(button,a):hover, .section-title a:hover { text-decoration: underline; }
 .branch .doc { margin: 18px 0 0 18px; }
 .branch .imported-row { padding-block: 12px; align-items: center; }
-.branch .imported .doc-head { padding-bottom: 8px; }
+.reading-label {
+  display: inline-block;
+  margin-left: 12px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.branch .imported { border-top: 1px solid var(--line); }
 .branch .doc-title, .no-files { color: var(--ink-soft); font-size: 13px; }
 @media (max-width: 620px) {
   .folder-tools { position: static; margin-top: 8px; flex-wrap: wrap; }
