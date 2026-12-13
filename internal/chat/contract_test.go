@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LCZcoding/StudyHarness-go/internal/core"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
@@ -57,6 +58,7 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 		AI: &platform.Client{BaseURL: model.URL, Model: "test-model", HTTP: model.Client()}}
 	mux := gin.New()
 	Register(mux.Group("/api"), app)
+	core.Register(mux.Group("/api"), app)
 	owner := createTestUser(t, db, "owner")
 	other := createTestUser(t, db, "other")
 	var conversationID string
@@ -69,6 +71,19 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	doContractRequest(t, mux, otherCookie, "POST", "/api/ai/chat/stream", chatBody, 403)
 	result := doContractRequest(t, mux, ownerCookie, "POST", "/api/ai/chat/stream", chatBody, 200)
 	frames := expectFrames(t, result, "delta", "tool", "tool", "delta", "delta", "done")
+	var done struct{ MessageID int64 }
+	if err := json.Unmarshal(frames[len(frames)-1], &done); err != nil || done.MessageID == 0 {
+		t.Fatal("done 缺少消息编号")
+	}
+	answerURL := fmt.Sprint("/api/notes/", done.MessageID)
+	doContractRequest(t, mux, ownerCookie, "POST", answerURL, map[string]any{"title": "普通回复"}, 200)
+	doContractRequest(t, mux, ownerCookie, "PUT", answerURL, map[string]any{"content": "单独编辑"}, 200)
+	doContractRequest(t, mux, ownerCookie, "PATCH", answerURL, map[string]any{"title": "另一个标题"}, 200)
+	result = doContractRequest(t, mux, ownerCookie, "GET", answerURL, nil, 200)
+	if !strings.Contains(result.Body.String(), "单独编辑") || !strings.Contains(result.Body.String(), "另一个标题") {
+		t.Fatal(result.Body)
+	}
+	doContractRequest(t, mux, ownerCookie, "DELETE", answerURL, nil, 200)
 	frames = frames[1:] // 首轮工具调用前的正文也必须保存到历史。
 	var start, end toolEvent
 	if err := json.Unmarshal(frames[0], &start); err != nil {
@@ -111,6 +126,27 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "前言答\n案"},
 		{"USER", "QUESTION", "写成笔记"}, {"ASSISTANT", "NOTE", "## 笔记\n一个知识点"}})
 
+	noteURL := "/api/notes/" + targetID
+	doContractRequest(t, mux, ownerCookie, "GET", noteURL, nil, 403)
+	folderURL := "/api/notes/folders"
+	result = doContractRequest(t, mux, ownerCookie, "POST", folderURL, map[string]any{"name": "课程"}, 200)
+	var folder struct{ ID int64 }
+	if err := json.Unmarshal(result.Body.Bytes(), &folder); err != nil || folder.ID == 0 {
+		t.Fatal(result.Body)
+	}
+	metadata := map[string]any{"title": "我的笔记", "folderId": folder.ID}
+	doContractRequest(t, mux, otherCookie, "POST", noteURL, metadata, 403)
+	doContractRequest(t, mux, ownerCookie, "POST", noteURL, metadata, 200)
+	doContractRequest(t, mux, ownerCookie, "POST", noteURL, metadata, 403)
+	doContractRequest(t, mux, ownerCookie, "DELETE", fmt.Sprint(folderURL, "/", folder.ID), nil, 200)
+	result = doContractRequest(t, mux, ownerCookie, "GET", "/api/notes", nil, 200)
+	if !strings.Contains(result.Body.String(), `"folderId":null`) {
+		t.Fatal(result.Body)
+	}
+	doContractRequest(t, mux, ownerCookie, "DELETE", noteURL, nil, 200)
+	doContractRequest(t, mux, ownerCookie, "GET", noteURL, nil, 403)
+	delete(metadata, "folderId")
+	doContractRequest(t, mux, ownerCookie, "POST", noteURL, metadata, 200)
 	listURL := "/api/annotations?targetType=NOTE&targetId=" + targetID
 	annotationBody := map[string]any{"targetType": "NOTE", "targetId": targetID, "blockKey": "p-1", "quote": "知识点", "question": "是什么？"}
 	doContractRequest(t, mux, otherCookie, "GET", listURL, nil, 403)
@@ -326,5 +362,36 @@ func TestStreamTextAcrossToolTurns(t *testing.T) {
 	}
 	if response.Text != "前言答\n案" || response.Text != emitted.String() {
 		t.Fatalf("combined reply %q differs from expected stream, emitted %q", response.Text, emitted.String())
+	}
+}
+
+func TestNoteLibraryUpgradeWithPostgres(t *testing.T) {
+	db := openContractDB(t)
+	ddl, err := os.ReadFile("../../db/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 仅在测试专用空 schema 中模拟旧版消息表。
+	if _, err = db.Exec(`alter table t_message drop column note_saved, drop column note_title,
+ drop column note_content, drop column note_folder_id`); err != nil {
+		t.Fatal(err)
+	}
+	owner := createTestUser(t, db, "upgrade")
+	if _, err = db.Exec(`with c as (insert into t_conversation(user_id,mode) values($1,'FREE_CHAT') returning id)
+ insert into t_message(conversation_id,role,type,content) select id,'ASSISTANT','NOTE','历史正文' from c`, owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []bool{true, false} {
+		if _, err = db.Exec(string(ddl)); err != nil {
+			t.Fatal(err)
+		}
+		var saved bool
+		var body string
+		if err = db.QueryRow("select note_saved,note_content from t_message").Scan(&saved, &body); err != nil || saved != expected || body != "历史正文" {
+			t.Fatalf("saved=%v body=%q err=%v", saved, body, err)
+		}
+		if _, err = db.Exec("update t_message set note_saved=false"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

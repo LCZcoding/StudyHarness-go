@@ -247,3 +247,23 @@ CREATE INDEX IF NOT EXISTS idx_study_document_user_time
 -- ④ t_knowledge_item 应有 doc_title / section_no 两列（V1 基线已同步的标志）
 -- select column_name from information_schema.columns
 --  where table_schema='public' and table_name='t_knowledge_item' order by ordinal_position;
+
+-- 仅首次升级时导入旧笔记，不能在重启时重新收藏用户已移除的消息。
+CREATE TABLE IF NOT EXISTS t_note_folder (
+    id BIGSERIAL PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES t_user(id),
+    name VARCHAR(80) NOT NULL,
+    UNIQUE(user_id,name)
+);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='t_message'::regclass
+                   AND attname='note_saved' AND NOT attisdropped) THEN
+        ALTER TABLE t_message
+            ADD COLUMN note_saved BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN note_content TEXT,
+            ADD COLUMN note_title VARCHAR(120) NOT NULL DEFAULT '',
+            ADD COLUMN note_folder_id BIGINT REFERENCES t_note_folder(id) ON DELETE SET NULL;
+        UPDATE t_message SET note_saved=true, note_content=content WHERE type='NOTE';
+    END IF;
+END $$;

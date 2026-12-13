@@ -48,6 +48,13 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 	platform.GET(conversations, "/:conversationId/messages", h.listMessages)
 
 	notes := api.Group("/notes")
+	platform.GET(notes, "/folders", h.noteFolders)
+	notes.POST("/folders", platform.HTTP(h.changeFolder))
+	notes.PUT("/folders/:folderId", platform.HTTP(h.changeFolder))
+	notes.DELETE("/folders/:folderId", platform.HTTP(h.changeFolder))
+	notes.POST("/:messageId", platform.HTTP(h.fileNote))
+	notes.PATCH("/:messageId", platform.HTTP(h.fileNote))
+	notes.DELETE("/:messageId", platform.HTTP(h.fileNote))
 	platform.GET(notes, "", h.listNotes)
 	platform.GET(notes, "/:messageId", h.getNote)
 	notes.PUT("/:messageId", platform.HTTP(h.updateNote))
@@ -218,6 +225,7 @@ type conversation struct {
 }
 
 type message struct {
+	NoteSaved bool      `json:"noteSaved"`
 	ID        int64     `json:"messageId"`
 	Role      string    `json:"role"`
 	Content   string    `json:"content"`
@@ -310,7 +318,7 @@ func (h handlers) listMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.app.DB.QueryContext(r.Context(),
-		"select id,role,content,created_at,type from t_message where conversation_id=$1 order by id", id)
+		"select id,role,content,created_at,type,note_saved from t_message where conversation_id=$1 order by id", id)
 	if err != nil {
 		platform.InternalError(w, err)
 		return
@@ -319,7 +327,7 @@ func (h handlers) listMessages(w http.ResponseWriter, r *http.Request) {
 	messages := make([]message, 0)
 	for rows.Next() {
 		var row message
-		if err := rows.Scan(&row.ID, &row.Role, &row.Content, &row.CreatedAt, &row.Type); err != nil {
+		if err := rows.Scan(&row.ID, &row.Role, &row.Content, &row.CreatedAt, &row.Type, &row.NoteSaved); err != nil {
 			platform.InternalError(w, err)
 			return
 		}
