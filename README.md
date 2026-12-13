@@ -74,11 +74,13 @@ npm run dev
 
 ## 数据库升级
 
-首次升级前请备份数据库。默认启动会为旧笔记补齐保存状态，并保留原有 ID 与批注。若已关闭自动初始化，请先对 V4 数据库执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql`。重复执行不会把后来移除的笔记重新加入笔记库。
+首次升级前请备份数据库。Azure 正式发布的服务会在监听端口前检查并执行 [增量迁移](db/migrations)，即使设置了 `STUDY_INIT_DB=false` 也会执行。预检不会修改线上数据库。详见 [Azure 数据库迁移](docs/azure-release.md#数据库迁移)。
+
+本地默认启动会初始化表结构并执行增量迁移。对已关闭初始化的本地 V4 数据库，可以临时用 `STUDY_INIT_DB=true` 启动一次。首个迁移会为历史笔记补齐保存状态，保留原有 ID 与批注。重复启动不会恢复用户主动移除的笔记。
 
 ### 沿用 Java 版数据
 
-Go 版沿用原 PostgreSQL 表、ID 和 BCrypt 密码散列。切换前备份数据库。空库会用 V4 全量结构初始化，启动时会给 V2/V3 库补齐 V4 结构，并为已有章节回填文档 ID。若库仍是 V1，先执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migration-v2.sql`。数据库由管理员维护时，按现有版本执行 V2、V3、V4 业务迁移。已执行过 `db/account-schema.sql` 的环境可以保留旧表。新版停用该表，旧账号密文需要用户重新填写 Key 才能继续使用。
+Go 版沿用原 PostgreSQL 表、ID 和 BCrypt 密码散列。切换前备份数据库。空库会用当前全量结构初始化，启动时会给 V2/V3 库补齐 V4 结构，并为已有章节回填文档 ID。若库仍是 V1，先执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migration-v2.sql`。数据库由管理员维护时，按现有版本升级到 V4 后再执行增量迁移。已执行过 `db/account-schema.sql` 的环境可以保留旧表。新版停用该表，旧账号密文需要用户重新填写 Key 才能继续使用。
 
 切换后需要重新登录。正式对话的历史和笔记从 PostgreSQL 读取。旧版独立对话接口以 JSON 保存新的本地记忆，Java 的 Kryo 缓存文件需单独转换。
 

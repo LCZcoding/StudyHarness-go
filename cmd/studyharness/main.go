@@ -17,6 +17,9 @@ import (
 	_ "github.com/lib/pq"
 )
 
+// 仅 Azure 正式发布构建通过 -ldflags 设置，独立于全量初始化开关。
+var releaseMigrations string
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("StudyHarness stopped", "error", err)
@@ -117,6 +120,11 @@ func initialize(ctx context.Context, app *platform.App, initDB bool) error {
 			if _, err := app.DB.ExecContext(startup, dbschema.MigrationV4); err != nil {
 				return fmt.Errorf("migrate study schema to V4: %w", err)
 			}
+		}
+	}
+	if initDB || releaseMigrations == "enabled" {
+		if err := dbschema.Migrate(startup, app.DB); err != nil {
+			return fmt.Errorf("apply database migrations: %w", err)
 		}
 	}
 	if initDB && app.VectorEnabled {
