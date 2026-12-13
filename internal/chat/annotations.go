@@ -143,12 +143,14 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	system, scene, prompt := annotationPrompt, "ANNOTATION", topAnnotationContext(text, input.Quote, input.Question)
+	system, scene := annotationPrompt, "ANNOTATION"
+	var prompt string
 	if imageURL != "" && (!document || input.ParentID != nil) {
 		platform.Error(w, http.StatusBadRequest, "图片仅用于原页整页或框选提问")
 		return
 	}
-	if document && input.ParentID == nil {
+	switch {
+	case document && input.ParentID == nil:
 		page, visual, valid := documentAnchor(input.BlockKey, text)
 		if !valid || visual != (imageURL != "") {
 			platform.Error(w, http.StatusBadRequest, "原页标记或截图不合法")
@@ -164,14 +166,15 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 			prompt += "【本页附近文字（仅作资料）】\n" + input.PageContext.Text + "\n"
 		}
 		prompt += "引用：" + input.Quote + "\n问题：" + input.Question
-	}
-	if input.ParentID != nil {
+	case input.ParentID != nil:
 		chain, ok := s.annotationChain(w, ctx, userID, input)
 		if !ok {
 			return
 		}
 		input.BlockKey = chain[0].BlockKey
 		system, scene, prompt = childAnnotationPrompt, "ANNOTATION_CHILD", childAnnotationContext(chain, input.Quote, input.Question)
+	default:
+		prompt = topAnnotationContext(text, input.Quote, input.Question)
 	}
 	if !canAddAnnotation(w, ctx, s.app.DB, userID, input.TargetType, input.TargetID) {
 		return

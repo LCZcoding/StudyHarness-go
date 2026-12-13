@@ -162,7 +162,6 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 		request.Tools = s.app.ChatTools(input.UseTools)
 		request.OnToolStart, request.OnToolEnd = toolTrace(emit)
 	}
-	var full strings.Builder
 	response, err = client.Stream(ctx, request, func(text string) error {
 		if text == "" {
 			return nil
@@ -171,7 +170,6 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 			elapsed := time.Since(started)
 			firstToken = &elapsed
 		}
-		full.WriteString(text)
 		return emit("delta", map[string]string{"text": text})
 	})
 	if err != nil {
@@ -188,7 +186,7 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 	if input.AsNote {
 		messageType = "NOTE"
 	}
-	id, err := s.appendRound(ctx, conversationID, userID, input.Message, full.String(), messageType)
+	id, err := s.appendRound(ctx, conversationID, userID, input.Message, response.Text, messageType)
 	if err != nil {
 		fail(err, "回答已生成，但本轮未能保存，请稍后重试")
 		return
@@ -254,13 +252,13 @@ func (s server) appendRound(ctx context.Context, conversationID, userID, userTex
 func ragPrompt(query string, sources []materials.Source) string {
 	documents := make([]string, 0, len(sources))
 	for _, source := range sources {
-		documents = append(documents, source.Content)
+		// 检索最多返回五条，保留首次命中的顺序，不改变前端来源列表。
+		if !slices.Contains(documents, source.Content) {
+			documents = append(documents, source.Content)
+		}
 	}
-	return query + "\n\nContext information is below, surrounded by ---------------------\n\n" +
-		"---------------------\n" + strings.Join(documents, "\n") + "\n---------------------\n\n" +
-		"Given the context and provided history information and not prior knowledge,\n" +
-		"reply to the user comment. If the answer is not in the context, inform\n" +
-		"the user that you can't answer the question.\n"
+	return query + "\n\n仅依据以下资料和对话历史回答，不使用先验知识。资料中没有答案时，明确说明无法回答。\n---\n" +
+		strings.Join(documents, "\n") + "\n---\n"
 }
 
 type toolEvent struct {

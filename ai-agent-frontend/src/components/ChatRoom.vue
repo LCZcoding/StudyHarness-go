@@ -87,12 +87,12 @@
 
             <div v-else :class="['bubble', m.role]">
               <template v-if="m.role === 'ai' && m.content">
-                <template v-for="(seg, idx) in parseAiContent(m.content)" :key="idx">
+                <template v-for="(seg, idx) in renderedSegments(m)" :key="idx">
                   <div v-if="seg.type === 'step'" class="step-seg">
                     <span class="step-badge">Step {{ seg.num }}</span>
                     <span class="step-text">{{ seg.text }}</span>
                   </div>
-                  <div v-else class="text-seg md" v-html="renderMarkdown(seg.text)"></div>
+                  <div v-else class="text-seg md" v-html="seg.html"></div>
                 </template>
               </template>
               <template v-else-if="m.content">{{ m.content }}</template>
@@ -411,6 +411,21 @@ function autoResize() {
   if (!el) return
   el.style.height = 'auto'
   el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+}
+
+// 流式更新只重算正文变化的消息。会话切换后，旧消息和渲染结果可以一起回收。
+const segmentCache = new WeakMap()
+function renderedSegments(message) {
+  const { content } = message
+  const cached = segmentCache.get(message)
+  if (cached?.content === content) return cached.segments
+
+  const segments = parseAiContent(content)
+  for (const segment of segments) {
+    if (segment.type === 'text') segment.html = renderMarkdown(segment.text)
+  }
+  segmentCache.set(message, { content, segments })
+  return segments
 }
 
 /**
