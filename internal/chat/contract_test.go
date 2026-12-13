@@ -68,7 +68,8 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	chatBody := map[string]any{"conversationId": conversationID, "message": "第一次提问"}
 	doContractRequest(t, mux, otherCookie, "POST", "/api/ai/chat/stream", chatBody, 403)
 	result := doContractRequest(t, mux, ownerCookie, "POST", "/api/ai/chat/stream", chatBody, 200)
-	frames := expectFrames(t, result, "tool", "tool", "delta", "delta", "done")
+	frames := expectFrames(t, result, "delta", "tool", "tool", "delta", "delta", "done")
+	frames = frames[1:] // 首轮工具调用前的正文也必须保存到历史。
 	var start, end toolEvent
 	if err := json.Unmarshal(frames[0], &start); err != nil {
 		t.Fatal(err)
@@ -81,7 +82,7 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 		start.OK != nil || start.MS != nil || start.Result != nil || end.Args != nil || end.OK == nil || !*end.OK || end.MS == nil || end.Result == nil {
 		t.Fatalf("unexpected tool frames %s and %s", frames[0], frames[1])
 	}
-	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "答\n案"}})
+	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "前言答\n案"}})
 
 	chatBody["message"] = "写成笔记"
 	chatBody["asNote"], chatBody["useRag"], chatBody["useTools"] = true, true, true
@@ -92,7 +93,7 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 		t.Fatalf("invalid note frame %s, error %v", frames[1], err)
 	}
 	targetID := fmt.Sprint(note["noteId"])
-	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "答\n案"},
+	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "前言答\n案"},
 		{"USER", "QUESTION", "写成笔记"}, {"ASSISTANT", "NOTE", "## 笔记\n一个知识点"}})
 
 	chatBody = map[string]any{"conversationId": conversationID, "message": "模拟模型失败"}
@@ -107,7 +108,7 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	if calls != 3 || successes != 2 || streamMetrics != 2 {
 		t.Fatalf("unexpected stream metrics calls=%d successes=%d first_tokens=%d", calls, successes, streamMetrics)
 	}
-	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "答\n案"},
+	checkMessages(t, db, conversationID, [][3]string{{"USER", "QUESTION", "第一次提问"}, {"ASSISTANT", "ANSWER", "前言答\n案"},
 		{"USER", "QUESTION", "写成笔记"}, {"ASSISTANT", "NOTE", "## 笔记\n一个知识点"}})
 
 	listURL := "/api/annotations?targetType=NOTE&targetId=" + targetID
@@ -284,10 +285,10 @@ func mockStudyModel(t *testing.T) *httptest.Server {
 					t.Errorf("expected streaming guide request with only the clock, got %+v", request)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_clock","type":"function","function":{"name":"getCurrentTime","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+				fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"前言","tool_calls":[{"index":0,"id":"call_clock","type":"function","function":{"name":"getCurrentTime","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
 			}
 		case notePrompt:
-			if !request.Stream || len(request.Tools) != 0 || len(request.Messages) != 4 || request.Messages[2].Content != "答\n案" || last.Content != "写成笔记" {
+			if !request.Stream || len(request.Tools) != 0 || len(request.Messages) != 4 || request.Messages[2].Content != "前言答\n案" || last.Content != "写成笔记" {
 				t.Errorf("note request did not retain chat history or ignore tool and RAG flags: %+v", request)
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -304,4 +305,26 @@ func mockStudyModel(t *testing.T) *httptest.Server {
 			w.WriteHeader(400)
 		}
 	}))
+}
+
+func TestStreamTextAcrossToolTurns(t *testing.T) {
+	model := mockStudyModel(t)
+	defer model.Close()
+	client := platform.Client{BaseURL: model.URL, Model: "test-model", HTTP: model.Client()}
+	app := platform.App{}
+	req := platform.Request{
+		Messages: []platform.Message{{Role: "system", Content: GuidePrompt}, {Role: "user", Content: "现在几点？"}},
+		Tools:    app.ChatTools(false),
+	}
+	var emitted strings.Builder
+	response, err := client.Stream(t.Context(), req, func(text string) error {
+		emitted.WriteString(text)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Text != "前言答\n案" || response.Text != emitted.String() {
+		t.Fatalf("combined reply %q differs from expected stream, emitted %q", response.Text, emitted.String())
+	}
 }
