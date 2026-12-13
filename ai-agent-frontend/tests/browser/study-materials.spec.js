@@ -224,7 +224,8 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
   await page.reload()
   await expect(cache).toContainText('1 份')
 
-  await page.getByRole('button', { name: '删除 ' + filename }).click()
+  await page.getByRole('button', { name: filename + ' 更多操作' }).click()
+  await page.getByRole('button', { name: '删除文件', exact: true }).click()
   await page.getByRole('button', { name: '永久删除' }).click()
   await expect(page.getByRole('link', { name: '开始学习' })).toHaveCount(0)
   await cache.locator(':scope > summary').click()
@@ -498,7 +499,8 @@ test('重命名不切换展开状态，文件空白区和标题可进入阅读�
   await expect(page.getByRole('dialog').locator('input')).toHaveValue('数学')
   await page.getByRole('dialog').getByText('取消').click()
   const row = branch.locator('.imported-row')
-  for (const label of ['移动', '删除']) {
+  for (const label of ['移动到文件夹', '删除文件']) {
+    await row.getByRole('button', { name: filename + ' 更多操作' }).click()
     await row.getByText(label, { exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.getByRole('dialog').getByText('取消').click()
@@ -510,4 +512,26 @@ test('重命名不切换展开状态，文件空白区和标题可进入阅读�
   await page.getByText('← 返回').click()
   await row.getByText(filename).click()
   await expect(page.locator('canvas')).toBeVisible()
+})
+
+test('课件菜单改名保留扩展名，刷新后显示新名称', async ({ page }) => {
+  const state = await stubSite(page)
+  const slide = { ...pdf, filename: '降维.pptx', format: 'PPTX' }
+  state.documents = [slide]
+  await page.route('/api/study-documents/' + pdf.id, route => {
+    expect(route.request().method()).toBe('PATCH')
+    slide.filename = route.request().postDataJSON().filename
+    return route.fulfill({ json: slide })
+  })
+  await page.goto('/materials')
+  await page.getByRole('button', { name: '降维.pptx 更多操作' }).click()
+  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('input')).toHaveValue('降维')
+  await dialog.locator('input').fill('主成分分析')
+  await dialog.getByRole('button', { name: '保存' }).click()
+  await expect(page.getByText('主成分分析.pptx')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('主成分分析.pptx')).toBeVisible()
+  await expect(page).toHaveURL(/materials$/)
 })

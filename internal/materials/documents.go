@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 )
@@ -84,6 +85,37 @@ func (c controller) ownedOriginal(w http.ResponseWriter, r *http.Request) (origi
 		return doc, user, true
 	}
 	return doc, "", false
+}
+
+func (c controller) renameOriginal(w http.ResponseWriter, r *http.Request) {
+	doc, user, ok := c.ownedOriginal(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Filename string `json:"filename"`
+	}
+	if !platform.Decode(w, r, &input) {
+		return
+	}
+	name := strings.TrimSpace(input.Filename)
+	ext := filepath.Ext(doc.Filename)
+	if !strings.HasSuffix(name, ext) || strings.Trim(strings.TrimSuffix(name, ext), " .") == "" ||
+		strings.ContainsAny(name, `/\:*?"<>|`) || strings.IndexFunc(name, unicode.IsControl) >= 0 || textLength(name) > 255 {
+		platform.Error(w, http.StatusBadRequest, "文件名无效，请保留原扩展名，避免特殊字符，且不超过 255 字")
+		return
+	}
+	err := scanOriginal(c.app.DB.QueryRowContext(r.Context(), `UPDATE t_study_document SET filename=$3
+        WHERE user_id=$1 AND id=$2 RETURNING `+originalColumns, user, doc.ID, name), &doc)
+	if errors.Is(err, sql.ErrNoRows) {
+		platform.Error(w, http.StatusNotFound, "资料不存在或无权访问")
+		return
+	}
+	if err != nil {
+		platform.InternalError(w, err)
+		return
+	}
+	platform.JSON(w, http.StatusOK, doc)
 }
 
 func (c controller) uploadOriginal(w http.ResponseWriter, r *http.Request) {

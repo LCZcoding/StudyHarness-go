@@ -87,6 +87,7 @@ func Register(api *gin.RouterGroup, app *platform.App, dataDir string) {
 	platform.GET(documents, "/:id/file", c.downloadOriginal)
 	platform.GET(documents, "/:id/preview-pdf", c.previewOriginal)
 	platform.GET(documents, "/:id/pages/:page/text", c.originalPageText)
+	documents.PATCH("/:id", platform.HTTP(c.renameOriginal))
 	documents.PATCH("/:id/folder", platform.HTTP(c.moveOriginal))
 	documents.DELETE("/:id", platform.HTTP(c.deleteOriginal))
 }
