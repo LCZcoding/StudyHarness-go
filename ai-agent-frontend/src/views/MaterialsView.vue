@@ -759,7 +759,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 }
 .inner {
   max-width: 1040px;
-  margin: 0;
+  margin: 0 auto;
   padding: 28px 32px 72px;
 }
 .page :deep(.top-actions) {
