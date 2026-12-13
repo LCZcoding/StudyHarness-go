@@ -8,6 +8,6 @@
 
 ## 消息历史
 
-`GET /api/conversations/{conversationId}/messages` 返回 `{"messages":[...]}`。每项包含 `messageId`、`role`、`content`、`createdAt` 和 `type`，按消息 ID 升序。`type` 为 `NOTE` 的消息可通过 `GET /api/notes/{messageId}` 读取完整笔记。
+`GET /api/conversations/{conversationId}/messages` 返回 `{"messages":[...]}`。每项包含 `messageId`、`role`、`content`、`createdAt`、`type` 和 `noteSaved`，按消息 ID 升序。`ANSWER` 和 `NOTE` 均可保存。仅当 `noteSaved` 为真时，可通过 `GET /api/notes/{messageId}` 读取完整笔记。
 
 时间字段为带时区的 RFC 3339 字符串。空结果返回空数组。未登录返回 401，非法会话 ID 返回 400。会话不存在或不属于当前用户时统一返回 403。

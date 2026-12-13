@@ -1,11 +1,47 @@
 # StudyHarness Go
 
-StudyHarness 是一个以引导式对话和费曼自测为主的学习工具。可以先自由提问，再把对话整理成笔记或测验。也可以导入学习资料，逐章阅读、向 AI 解释所学，并在待办页复习。
+**从一份课件开始，把没听懂的地方变成自己的笔记和复习题。**
 
-- **对话与笔记** · SSE 流式回答、时间工具、按开关检索个人资料或联网、保存 Markdown 笔记、段落批注和多轮追问。
-- **资料与测验** · 粘贴正文或上传 Markdown、TXT、PDF，按标题切章。每轮出题、判分、补讲、求助和跳过都使用原学习流程。
-- **复习与演练** · PASS 按 1、3、7 天复习，支持到期题与其他资料交错练习。演练方案可以续聊，进度页展示作答情况。
-- **工具与观测** · 独立图片搜索 MCP 服务支持 SSE 和 stdio，后端提供按场景汇总的 AI 调用统计。
+[快速开始](#本地运行) · [功能预览](#功能预览) · [环境配置](#配置) · [部署指南](docs/azure-release.md) · [反馈问题](https://github.com/LCZcoding/StudyHarness-go/issues)
+
+![StudyHarness 首页，支持从问题或建议话题开始对话](docs/images/home.png)
+
+## 功能预览
+
+以学习主成分分析（PCA）为例，下面的截图来自本地运行的应用，使用演示账号和示例课件。
+
+### 读课件，在原页提问
+
+展开「学习资料」中的文件夹，点击文件名或「开始学习」即可进入阅读器。PDF 和 PPT 支持选中文字、框选图表或针对整页提问。批注与追问保留在对应页旁边。
+
+![阅读 PCA 课件并查看 AI 批注](docs/images/reader.png)
+
+<details>
+<summary>查看资料目录和浏览器缓存</summary>
+
+![按课程展开文件夹，直接开始学习](docs/images/materials.png)
+
+</details>
+
+### 先读回答，再决定保存什么
+
+在对话里打开「生成笔记」，下一条回复就会按笔记结构整理。普通回答也能收藏。阅读后点击「保存到笔记库」，确认标题和文件夹，也可以直接新建文件夹。
+
+| 对话中阅读全文 | 确认标题和保存位置 |
+| --- | --- |
+| ![生成 PCA 复习笔记](docs/images/conversation.png) | ![选择笔记文件夹](docs/images/save-note.png) |
+
+### 整理笔记，按计划复习
+
+打开「我的笔记」可编辑正文、批注和追问。通过「···」移动、重命名或删除笔记。删除文件夹后，其中的笔记转到「未分类」。移出笔记库会保留原对话，再次保存同一条回复可恢复此前的编辑与批注。
+
+![深色模式下的笔记库与独立文件夹](docs/images/notes.png)
+
+- **主题**　首次打开时跟随系统。点击左侧设置上方的月亮或太阳切换主题，浏览器会记住选择。课件原页保留原色。
+- **自测**　从对话生成练习，也可将 Markdown、TXT、PDF 按章节导入，用自己的话解释知识点，获得判分和补讲。
+- **复习**　通过的题目按 1、3、7 天排期，在待办页复习，也能交错练习其他资料，进度页展示作答情况。
+
+欢迎提交 [GitHub Issue](https://github.com/LCZcoding/StudyHarness-go/issues) 或发邮件到 [3602875868@qq.com](mailto:3602875868@qq.com)。反馈时请附复现步骤，截图中请遮挡 API Key 和个人信息。
 
 ## 本地运行
 
@@ -34,7 +70,11 @@ npm run dev
 - OpenAPI 位于 `/api/v3/api-docs`，Swagger UI 位于 `/api/swagger-ui.html`。
 - 更新时间、接口状态和 SSE 帧语义见 [接口文档](docs/api-chat-stream.md)。
 
-## 沿用 Java 版数据
+## 数据库升级
+
+首次升级前请备份数据库。默认启动会为旧笔记补齐保存状态，并保留原有 ID 与批注。若已关闭自动初始化，请先对 V4 数据库执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql`。重复执行不会把后来移除的笔记重新加入笔记库。
+
+### 沿用 Java 版数据
 
 Go 版沿用原 PostgreSQL 表、ID 和 BCrypt 密码散列。切换前备份数据库。空库会用 V4 全量结构初始化，启动时会给 V2/V3 库补齐 V4 结构，并为已有章节回填文档 ID。若库仍是 V1，先执行 `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migration-v2.sql`。数据库由管理员维护时，按现有版本执行 V2、V3、V4 业务迁移。已执行过 `db/account-schema.sql` 的环境可以保留旧表。新版停用该表，旧账号密文需要用户重新填写 Key 才能继续使用。
 
@@ -46,7 +86,7 @@ StudyHarness 和图片 MCP 启动时都会读取当前工作目录下的 `.env`�
 
 `.env` 使用每行一项的 `KEY=VALUE` 格式，注释单独写在以 `#` 开头的行。值可用单引号或双引号包住，值里的 `$` 和反斜杠按原样读取。
 
-- `DATABASE_URL` 为必填的 PostgreSQL 连接串。若数据库已有 V4 业务结构，设 `STUDY_INIT_DB=false` 可跳过启动初始化。
+- `DATABASE_URL` 为必填的 PostgreSQL 连接串。完成当前版本的表结构初始化后，可设 `STUDY_INIT_DB=false` 跳过启动初始化。
 - `STUDY_DEEPSEEK_BYOK` 默认开启，用户的模型请求使用自己的 Key 和 `deepseek-flash`。默认的「仅本次会话使用」保存在当前登录会话的服务端内存里，刷新后可用。登出、会话闲置过期、主动清除或服务重启后需要重新填写。
 - 「在此浏览器保存 30 天」按本站和账号保存在浏览器 `localStorage`，从保存时起算，使用时检查过期并清理。用户也可在设置中清除。浏览器直接向 DeepSeek 发送 Key。StudyHarness 通过同源 WebSocket 传递学习功能所需的模型请求体和结果，PostgreSQL 不保存用户 Key。此方式需要浏览器能访问 `https://api.deepseek.com`。旧版独立对话和 LiManus 接口继续使用会话 Key。
 - 本地可以设 `STUDY_DEEPSEEK_BYOK=false` 沿用部署方配置。`DASHSCOPE_API_KEY` 使用百炼，`DEEPSEEK_API_KEY` 使用 DeepSeek，也可通过 `AI_BASE_URL`、`AI_API_KEY`、`AI_CHAT_MODEL` 接入其他 OpenAI 兼容服务。旧联网工具可选配 `TAVILY_API_KEY`。
@@ -103,4 +143,17 @@ GitHub Actions 在 PR 和推送到 `main` 时执行 Go 构建、测试和检查�
 
 Azure 发布从 GitHub Actions 手动开始。选择 `main` 并取消勾选 `verify_only` 后，工作流在 CI 通过时构建并部署同一提交的 Go 和 Vue 产物。现有 Azure 实例的接入和发布步骤见 [Azure 发布配置](docs/azure-release.md)。
 
+## 代码结构
+
 项目入口是 `cmd/studyharness` 和 `cmd/images-search-mcp`。StudyHarness 的 HTTP 路由通过 Gin 注册，学习业务位于 `internal/learning`，对话和批注位于 `internal/chat`，资料导入和检索位于 `internal/materials`。
+
+| 目录 | 用途 |
+| --- | --- |
+| [ai-agent-frontend/src](ai-agent-frontend/src) | Vue 页面、组件、主题与接口封装 |
+| [internal/core](internal/core) | 账号、会话、笔记库与站点配置 |
+| [db](db) | PostgreSQL 表结构与迁移脚本 |
+| [docs](docs) | 接口约定与部署说明 |
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)。

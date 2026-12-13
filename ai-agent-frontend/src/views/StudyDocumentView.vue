@@ -651,12 +651,12 @@ async function submit() {
 
 <style scoped>
 .document-reader {
-  --paper: #f3f0e9;
-  --panel: #fffefa;
-  --edge: #ded8cc;
-  --ink: #29271f;
-  --muted: #696355;
-  --accent: #76501b;
+  --paper: light-dark(#f3f0e9, #171819);
+  --panel: light-dark(#fffefa, #222326);
+  --edge: light-dark(#ded8cc, #404550);
+  --ink: light-dark(#29271f, #e8e9ee);
+  --muted: light-dark(#696355, #b8bfcc);
+  --accent: light-dark(#76501b, #efbd73);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -693,7 +693,7 @@ h1 {
   font-size: 13px;
 }
 .pagination button { font-size: 20px; line-height: 1; }
-.control:hover:enabled, .control[aria-pressed="true"] { background: #eee6d6; }
+.control:hover:enabled, .control[aria-pressed="true"] { background: light-dark(#eee6d6, #373028); }
 .control:disabled, .text-action:disabled { cursor: default; opacity: .5; }
 .reader-body {
   min-height: 0;
@@ -717,7 +717,7 @@ h1 {
   color: var(--muted);
   font-size: 13px;
 }
-.outline { color: var(--accent); border-color: #cbb68f; }
+.outline { color: var(--accent); border-color: light-dark(#cbb68f, #efbd73); }
 .desk {
   --preview-max-height: 100cqh;
   flex: 1;
@@ -762,7 +762,7 @@ h1 {
 .section-head h2, .section-head label { margin: 0; font-size: 15px; font-weight: 700; }
 .text-action { padding: 3px 0; color: var(--accent); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .hint, .error { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.error { color: #8a321c; }
+.error { color: light-dark(#8a321c, #ff9589); }
 .page-text {
   margin-top: 10px;
   padding: 9px 10px;
@@ -770,18 +770,18 @@ h1 {
   overflow: auto;
   border: 1px solid var(--edge);
   border-radius: 6px;
-  background: #fbf9f3;
+  background: light-dark(#fbf9f3, #373028);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
   font-size: 13px;
   line-height: 1.65;
 }
-.page-text mark { background: #f4d693; color: inherit; }
+.page-text mark { background: light-dark(#f4d693, #624b29); color: inherit; }
 .citation {
   margin: 10px 0 0;
   padding: 5px 0 5px 9px;
-  border-left: 2px solid #c49c50;
+  border-left: 2px solid light-dark(#c49c50, #efbd73);
   color: var(--accent);
   max-height: 76px;
   overflow: auto;
@@ -797,12 +797,12 @@ h1 {
   border: 1px solid var(--edge);
   border-radius: 6px;
   resize: vertical;
-  background: #fff;
+  background: var(--ui-surface);
   color: var(--ink);
   font-size: 13px;
 }
-.send { margin-top: 9px; color: #fff; background: #76501b; border-color: #76501b; }
-.send:hover:enabled { background: #5e3e13; }
+.send { margin-top: 9px; color: var(--ui-surface); background: light-dark(#76501b, #efbd73); border-color: light-dark(#76501b, #efbd73); }
+.send:hover:enabled { background: light-dark(#5e3e13, #f3ce91); }
 .count { color: var(--muted); font-size: 12px; }
 .saved-card { margin-top: 11px; }
 .locate { display: block; margin: 0 0 4px auto; }

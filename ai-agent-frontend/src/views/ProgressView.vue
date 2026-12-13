@@ -110,14 +110,14 @@ onMounted(load)
 <style scoped>
 /* 浅色令牌：与 ChatGPT / DeepSeek 网页版一致 */
 .page {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
-  --brand: #0d0d0d;
-  --brand-lit: #4d6bfe;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
+  --brand: var(--ui-ink);
+  --brand-lit: var(--ui-accent);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -145,14 +145,14 @@ onMounted(load)
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .btn:disabled {
   opacity: 0.45;
@@ -163,9 +163,9 @@ onMounted(load)
   margin-bottom: 20px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 .loading {
@@ -289,12 +289,12 @@ onMounted(load)
 .bar {
   width: min(28px, 100%);
   border-radius: 3px 3px 0 0;
-  background: #0d0d0d;
+  background: var(--ui-ink);
   min-height: 2px;
   transition: height 0.5s var(--ease);
 }
 .bar.zero {
-  background: #e5e5e8;
+  background: light-dark(#e5e5e8, #262932);
 }
 .bar-label {
   font-size: 10.5px;

@@ -363,20 +363,20 @@ const suggestions = [
 
 <style scoped>
 .key-link {
-  color: #345782;
+  color: light-dark(#345782, #91b7ff);
   font-size: 12px;
   white-space: nowrap;
 }
 /* 浅色令牌：与 ChatGPT 网页版一致（252 底、白面、0.06~0.16 的黑透边框） */
 .guide-layout {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.07);
-  --brand-lit: #0d0d0d;
-  --accent: #4d6bfe;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.07);
+  --brand-lit: var(--ui-ink);
+  --accent: var(--ui-accent);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -393,7 +393,7 @@ const suggestions = [
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--line);
-  background: #fcfcfc;
+  background: var(--ui-bg);
 }
 
 .side-head {
@@ -420,12 +420,12 @@ const suggestions = [
   color: var(--ink);
   font-size: 12.5px;
   line-height: 1;
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 .new-btn:hover {
-  background: #f0f0f2;
-  border-color: rgba(0, 0, 0, 0.16);
+  background: var(--ui-hover);
+  border-color: rgb(var(--ui-edge) / 0.16);
 }
 
 .side-state {
@@ -437,7 +437,7 @@ const suggestions = [
   text-align: center;
 }
 .side-state.error {
-  color: #c2410c;
+  color: light-dark(#c2410c, #efbd73);
 }
 
 .side-list {
@@ -455,7 +455,7 @@ const suggestions = [
   width: 8px;
 }
 .side-list::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.1);
+  background: rgb(var(--ui-edge) / 0.1);
   border-radius: 4px;
 }
 
@@ -471,10 +471,10 @@ const suggestions = [
   transition: background 0.14s ease;
 }
 .side-item:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .side-item.active {
-  background: #ececef;
+  background: var(--ui-selected);
 }
 
 .side-title {
@@ -516,15 +516,15 @@ const suggestions = [
   display: block;
 }
 .tool-btn:hover:not(:disabled) {
-  background: #f0f0f2;
+  background: var(--ui-hover);
   color: var(--ink);
 }
 .tool-btn.on {
-  background: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  color: var(--ui-surface);
 }
 .tool-btn.on:hover:not(:disabled) {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .tool-btn:disabled {
   opacity: 0.4;
@@ -542,8 +542,8 @@ const suggestions = [
   text-wrap: balance;
   padding: 6px 10px;
   border-radius: 8px;
-  background: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  color: var(--ui-surface);
   font-size: 11.5px;
   line-height: 1.6;
   text-align: center;
@@ -568,11 +568,11 @@ const suggestions = [
   margin: 0;
   padding: 11px 15px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #ffffff;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-surface);
+  color: var(--ui-danger);
   font-size: 12.5px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 24px rgb(var(--ui-edge) / 0.08);
 }
 
 .make-mask {
@@ -589,9 +589,9 @@ const suggestions = [
   width: 320px;
   padding: 26px;
   border-radius: 18px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  background: #ffffff;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.08);
+  background: var(--ui-surface);
+  box-shadow: 0 20px 48px rgb(var(--ui-edge) / 0.14);
   text-align: center;
 }
 .make-card p {
@@ -610,8 +610,8 @@ const suggestions = [
   height: 24px;
   margin: 0 auto 16px;
   border-radius: 50%;
-  border: 2px solid rgba(0, 0, 0, 0.1);
-  border-top-color: #0d0d0d;
+  border: 2px solid rgb(var(--ui-edge) / 0.1);
+  border-top-color: var(--ui-ink);
   animation: make-spin 0.9s linear infinite;
 }
 @keyframes make-spin {
@@ -659,7 +659,7 @@ const suggestions = [
     border-radius: 10px;
   }
   .side-item.active {
-    border-color: rgba(0, 0, 0, 0.18);
+    border-color: rgb(var(--ui-edge) / 0.18);
   }
   .tool-btn {
     width: 32px;

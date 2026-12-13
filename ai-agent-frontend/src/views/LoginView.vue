@@ -3,6 +3,7 @@
     <header class="topbar">
       <BackLink v-if="isRegister" @return="toggleMode" />
       <span class="brand">Study Harness</span>
+      <ProjectLinks />
     </header>
 
     <main class="card">
@@ -68,6 +69,7 @@
 </template>
 
 <script setup>
+import ProjectLinks from '../components/ProjectLinks.vue'
 import BackLink from '../components/BackLink.vue'
 import PasswordField from '../components/PasswordField.vue'
 import { computed, ref } from 'vue'
@@ -181,11 +183,11 @@ function safeRedirect(target) {
 <style scoped>
 /* 浅色令牌：与 ChatGPT / DeepSeek 网页版一致 */
 .login {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
 
   height: 100%;
   overflow: auto;
@@ -196,6 +198,8 @@ function safeRedirect(target) {
 }
 
 .topbar {
+  flex-wrap: wrap;
+  gap: 12px;
   flex: none;
   display: flex;
   align-items: center;
@@ -211,13 +215,13 @@ function safeRedirect(target) {
 .friends-link {
   margin-top: 12px;
   padding: 11px;
-  border: 1px solid #ccc;
+  border: 1px solid light-dark(#ccc, #404550);
   border-radius: 999px;
   text-align: center;
   font-size: 14px;
   font-weight: 500;
 }
-.friends-link:hover { background: #f2f2f2; border-color: #999; }
+.friends-link:hover { background: light-dark(#f2f2f2, #262932); border-color: light-dark(#999, #b8bfcc); }
 
 .card {
   flex: 1 0 auto;
@@ -259,8 +263,8 @@ form {
 .field input {
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #ffffff;
+  border: 1px solid rgb(var(--ui-edge) / 0.12);
+  background: var(--ui-surface);
   color: var(--ink);
   font-size: 14px;
   outline: none;
@@ -270,13 +274,13 @@ form {
   border-color: rgba(0, 0, 0, 0.32);
 }
 .field input::placeholder {
-  color: #9b9ba8;
+  color: light-dark(#9b9ba8, #b8bfcc);
 }
 
 .error {
   margin: 0;
   font-size: 13px;
-  color: #b4341a;
+  color: var(--ui-danger);
 }
 
 .captcha {
@@ -299,7 +303,7 @@ button.captcha-refresh {
   color: var(--ink-soft);
 }
 button.captcha-refresh:not(:disabled):hover {
-  background: #f2f2f2;
+  background: light-dark(#f2f2f2, #262932);
 }
 
 .switch {
@@ -309,7 +313,7 @@ button.captcha-refresh:not(:disabled):hover {
   text-align: center;
 }
 .switch a {
-  color: #4d6bfe;
+  color: var(--ui-accent);
   margin-left: 4px;
 }
 .switch a:hover {
@@ -322,12 +326,12 @@ button {
   border-radius: 999px;
   font-size: 14px;
   font-weight: 500;
-  color: #ffffff;
-  background: #0d0d0d;
+  color: var(--ui-surface);
+  background: var(--ui-ink);
   transition: background 0.16s ease, opacity 0.16s ease;
 }
 button:not(:disabled):hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 button:disabled {
   opacity: 0.45;

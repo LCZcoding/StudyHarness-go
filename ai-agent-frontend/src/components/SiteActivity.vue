@@ -51,16 +51,16 @@ onMounted(load)
 </script>
 
 <style scoped>
-.activity { margin-top: 16px; padding: 20px; border: 1px solid #dfdfdb; border-radius: 12px; background: white; }
+.activity { margin-top: 16px; padding: 20px; border: 1px solid light-dark(#dfdfdb, #404550); border-radius: 12px; background: var(--ui-surface); }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 h2 { margin: 0; font-size: 18px; }
 select { padding: 6px; font: inherit; }
 dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 8px; gap: 12px; }
-dl div { padding: 12px; border-top: 2px solid #4d5d50; }
-dt, p { color: #535750; font-size: 13px; }
+dl div { padding: 12px; border-top: 2px solid light-dark(#4d5d50, #b8bfcc); }
+dt, p { color: light-dark(#535750, #b8bfcc); font-size: 13px; }
 dd { margin: 4px 0 0; font-size: 25px; font-variant-numeric: tabular-nums; }
 summary { cursor: pointer; }
 table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; text-align: right; }
 th:first-child { text-align: left; }
-th, td { padding: 6px 0; border-top: 1px solid #e9e9e7; }
+th, td { padding: 6px 0; border-top: 1px solid light-dark(#e9e9e7, #262932); }
 </style>

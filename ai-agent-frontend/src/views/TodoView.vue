@@ -187,15 +187,15 @@ onMounted(load)
 <style scoped>
 /* 浅色令牌：与 ChatGPT / DeepSeek 网页版一致 */
 .page {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
-  --brand: #0d0d0d;
-  --brand-lit: #4d6bfe;
-  --amber: #d97706;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
+  --brand: var(--ui-ink);
+  --brand-lit: var(--ui-accent);
+  --amber: light-dark(#d97706, #efbd73);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -227,31 +227,31 @@ onMounted(load)
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .btn.primary {
-  background: #0d0d0d;
-  border-color: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-surface);
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .btn.ghost {
-  border-color: rgba(0, 0, 0, 0.14);
+  border-color: rgb(var(--ui-edge) / 0.14);
   color: var(--ink-soft);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .btn.ghost:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
   color: var(--ink);
 }
 .btn:disabled {
@@ -263,9 +263,9 @@ onMounted(load)
   margin-bottom: 20px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 .loading {
@@ -283,7 +283,7 @@ onMounted(load)
   color: var(--ink-dim);
 }
 .sep {
-  color: rgba(0, 0, 0, 0.2);
+  color: rgb(var(--ui-edge) / 0.2);
   margin: 0 2px;
 }
 
@@ -325,7 +325,7 @@ onMounted(load)
   transition: background 0.16s ease;
 }
 .row:hover {
-  background: rgba(0, 0, 0, 0.02);
+  background: rgb(var(--ui-edge) / 0.02);
 }
 .dot {
   width: 7px;
@@ -339,11 +339,11 @@ onMounted(load)
   box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12);
 }
 .dot.retry {
-  background: #b4341a;
+  background: var(--ui-danger);
   box-shadow: 0 0 0 3px rgba(180, 52, 26, 0.1);
 }
 .dot.untested {
-  background: #d4d4d8;
+  background: light-dark(#d4d4d8, #404550);
 }
 .row-body {
   min-width: 0;

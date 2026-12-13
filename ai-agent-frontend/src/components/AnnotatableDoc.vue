@@ -486,7 +486,7 @@ async function submitAsk() {
   max-width: 720px;
   font-size: 15.5px;
   line-height: 1.85;
-  color: #1f2023;
+  color: light-dark(#1f2023, #e8e9ee);
 }
 .doc-block-wrap {
   position: relative;
@@ -495,7 +495,7 @@ async function submitAsk() {
 /* 高亮匹配不到时（markdown 标记把 quote 切开）的降级：左侧色条 + 批注数角标 */
 .doc-block-wrap.block-has-annotation {
   padding-left: 14px;
-  border-left: 3px solid #ef9f27;
+  border-left: 3px solid light-dark(#ef9f27, #efbd73);
 }
 .block-badge {
   display: inline-block;
@@ -503,8 +503,8 @@ async function submitAsk() {
   padding: 1px 8px;
   font-size: 10.5px;
   line-height: 1.7;
-  color: #a5650b;
-  background: #faeeda;
+  color: light-dark(#a5650b, #efbd73);
+  background: light-dark(#faeeda, #373028);
   border-radius: var(--radius-pill);
 }
 /* v-html 产物要用 :deep 穿透 scoped */
@@ -536,7 +536,7 @@ async function submitAsk() {
 .doc-body :deep(code) {
   padding: 1px 5px;
   border-radius: 5px;
-  background: rgba(0, 0, 0, 0.05);
+  background: rgb(var(--ui-edge) / 0.05);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
 }
@@ -545,7 +545,7 @@ async function submitAsk() {
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f7f7f8;
+  background: light-dark(#f7f7f8, #262932);
   overflow-x: auto;
 }
 .doc-body :deep(pre code) { padding: 0; background: none; }
@@ -559,12 +559,12 @@ async function submitAsk() {
 }
 .doc-body :deep(th),
 .doc-body :deep(td) { padding: 8px 12px; border: 1px solid var(--line); text-align: left; }
-.doc-body :deep(th) { background: #f7f7f8; font-weight: 600; }
+.doc-body :deep(th) { background: light-dark(#f7f7f8, #262932); font-weight: 600; }
 /* 用户点名要的「引用在原文中的位置高亮配色」：与 T015 预览页同一套荧光黄 */
 .doc-body :deep(mark.quote-hit) {
-  background: #faeeda;
-  color: #854f0b;
-  border-bottom: 2px solid #ef9f27;
+  background: light-dark(#faeeda, #373028);
+  color: light-dark(#854f0b, #efbd73);
+  border-bottom: 2px solid light-dark(#ef9f27, #efbd73);
   border-radius: 2px;
   padding: 1px 2px;
 }
@@ -612,7 +612,7 @@ async function submitAsk() {
   font-size: 12px;
   padding: 6px 16px;
   border-radius: 8px;
-  color: #fff;
+  color: var(--ui-surface);
   background: var(--accent);
   border: 1px solid var(--accent);
 }
@@ -643,9 +643,9 @@ async function submitAsk() {
   padding: 8px 11px;
   font-size: 12px;
   line-height: 1.6;
-  color: #a5650b;
-  background: #fff7e8;
-  border: 1px solid #f2dcb3;
+  color: light-dark(#a5650b, #efbd73);
+  background: light-dark(#fff7e8, #373028);
+  border: 1px solid light-dark(#f2dcb3, #624b29);
   border-radius: 8px;
 }
 .rail-empty,
@@ -684,8 +684,8 @@ async function submitAsk() {
   padding: 5px 8px;
   font-size: 11.5px;
   line-height: 1.6;
-  color: #854f0b;
-  background: #faeeda;
+  color: light-dark(#854f0b, #efbd73);
+  background: light-dark(#faeeda, #373028);
   border-radius: 5px;
   max-height: 4.8em;
   overflow: hidden;
@@ -724,7 +724,7 @@ async function submitAsk() {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.group-title.is-stale { color: #a5650b; }
+.group-title.is-stale { color: light-dark(#a5650b, #efbd73); }
 .group-count {
   flex: none;
   font-size: 10.5px;

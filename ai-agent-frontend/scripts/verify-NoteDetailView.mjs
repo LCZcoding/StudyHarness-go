@@ -52,7 +52,7 @@ check('挂的是共享组件，六个接线属性齐全', () => {
 check('顶栏标题取笔记自己的第一个标题，与聊天卡片同源（T021 补）', () => {
   // 导入清单可以随任务增长（T025 加了 noteChars），这里只要求 noteTitle 来自同一个工具模块
   assert.match(script, /import \{[^}]*noteTitle[^}]*\} from '\.\.\/utils\/noteCard\.js'/)
-  assert.match(script, /const title = computed\(\(\) => \(note\.value \? noteTitle\(markdown\.value\) : '笔记'\)\)/)
+  assert.match(script, /const title = computed\(\(\) => \(note\.value \? note\.value\.title \|\| noteTitle\(markdown\.value\) : '笔记'\)\)/)
   // 写死的「AI 生成的笔记」会让「卡片说 A、点进来标题是 B」
   assert.doesNotMatch(script, /AI 生成的笔记/)
 })

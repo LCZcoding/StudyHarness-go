@@ -1,13 +1,4 @@
-/**
- * T021 自检之二（组件接线 + SSR 真实渲染）：
- *  1) 静态解析 ChatRoom.vue / GuideChatView.vue 的 SFC，逐条断言接线：
- *     开关只在「发送那一刻」取值、发送后复位、note 帧写回 type/noteId、
- *     历史映射带 type、卡片模板用插值不拼 HTML。
- *  2) 用 Vite SSR 真渲染一张 NOTE 历史消息：卡片（标签 / 标题 / 摘要 / 打开按钮）
- *     出现，同一条正文没有被铺成聊天正文；普通回答消息不受影响。
- *
- * 运行：cd ai-agent-frontend && node scripts/verify-chatNoteCard.mjs
- */
+// 检查单轮笔记开关、历史消息全文渲染和手动收藏入口。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -49,7 +40,7 @@ check('asNote 是一个显式 prop，默认关', () => {
 
 check('开关在发送那一刻先存一份，早于懒创建会话的 await', () => {
   const sendAt = room.script.indexOf('async function send')
-  const captureAt = room.script.indexOf('const wantNote = props.asNote', sendAt)
+  const captureAt = room.script.indexOf('props.asNote', sendAt)
   const awaitAt = room.script.indexOf('await props.resolveChatId', sendAt)
   assert.ok(captureAt > sendAt, 'send() 里没有取 props.asNote')
   assert.ok(awaitAt > captureAt, '取值必须早于 await，否则父组件复位后读到的就是 false')
@@ -74,55 +65,12 @@ check('asNote 透传给 streamChat；useRag/useTools 仍在', () => {
   assert.match(call, /asNote: wantNote/)
 })
 
-check('note 帧写回 type/noteId（帧序保证在 done 之前）', () => {
-  assert.match(room.script, /if \(name === 'note'\)/)
-  assert.match(room.script, /aiMsg\.type = 'NOTE'/)
-  assert.match(room.script, /aiMsg\.noteId = payload\?\.noteId \?\? null/)
+check('仅完成的回复可保存，历史消息使用服务端的收藏状态', () => {
+  assert.ok(room.script.includes('aiMsg.messageId = payload?.messageId'))
+  assert.ok(room.script.includes('noteSaved: m.noteSaved'))
+  assert.match(room.template, /保存到笔记库/)
+  assert.match(room.template, /v-if="m.noteSaved"/)
 })
-
-check('历史映射带 type，NOTE 行把 messageId 当 noteId（TC-08 的直接用处）', () => {
-  assert.match(room.script, /type: m\.type === 'NOTE' \? 'NOTE' : 'ANSWER'/)
-  assert.match(room.script, /noteId: m\.type === 'NOTE' \? m\.messageId : null/)
-})
-
-check('卡片四种形态齐全：成品 / 生成中 / 失败降级 / 普通消息', () => {
-  assert.match(room.template, /v-if="m\.role === 'ai' && m\.type === 'NOTE'" class="note-slot"/)
-  assert.match(room.template, /<div v-if="m\.noteId" class="note-card">/)
-  assert.match(room.template, /<div v-else-if="streaming" class="note-pending">/)
-  assert.match(room.template, /<p v-else class="note-fallback">/)
-  assert.match(room.template, /<div v-else :class="\['bubble', m\.role\]">/)
-})
-
-check('卡片是「标签 + 标题 + 前 80 字摘要 + 打开笔记 →」', () => {
-  assert.match(room.template, /<span class="note-tag">NOTE<\/span>/)
-  assert.match(room.template, /class="note-card-title">\{\{ noteCard\(m\)\.title \}\}/)
-  assert.match(room.template, /class="note-card-summary">\{\{ noteCard\(m\)\.summary \}\}/)
-  assert.match(room.template, /打开笔记 →/)
-  assert.match(room.template, /:to="\{ name: 'note-detail', params: \{ messageId: m\.noteId \} \}"/)
-})
-
-check('卡片文案全部走插值，没有 v-html（NFR-03）', () => {
-  const card = room.template.slice(room.template.indexOf('class="note-slot"'))
-  const block = card.slice(0, card.indexOf(":class=\"['bubble'"))
-  assert.ok(block.length > 100, 'note-slot 区块没截出来')
-  assert.doesNotMatch(block, /v-html/)
-  assert.doesNotMatch(block, /innerHTML/)
-})
-
-check('卡片文案有缓存，不在每次重渲染时重扫整篇 Markdown', () => {
-  assert.match(room.script, /import \{ noteCardOf \} from '\.\.\/utils\/noteCard\.js'/)
-  assert.match(room.script, /const cardCache = new Map\(\)/)
-  assert.match(room.script, /cardCache\.set\(key, card\)/)
-})
-
-check('卡片样式与生成中动画都在，且尊重 reduced-motion', () => {
-  assert.match(room.source, /\.note-card \{/)
-  assert.match(room.source, /\.note-card-title \{/)
-  assert.match(room.source, /-webkit-line-clamp: 2/)
-  assert.match(room.source, /\.note-pending-dot \{ animation: none; \}/)
-})
-
-console.log('\nT021 · GuideChatView 接线（SFC 静态解析）')
 
 check('第 4 个开关的 ref 与透传都在', () => {
   assert.match(view.script, /const asNote = ref\(false\)/)
@@ -154,7 +102,7 @@ check('发送后复位：@sent 绑定在 ChatRoom 上，onSent 只关开关', ()
   assert.doesNotMatch(fn.slice(0, 80), /useRag|useTools/)
 })
 
-// ---------- Vite SSR：真的渲染一张 NOTE 卡片 ----------
+// ---------- Vite SSR：渲染笔记全文和收藏状态 ----------
 const NOTE_MD = `# 笔记：线程池核心数怎么定
 
 结论先说：核心数要看任务类型，**IO 密集按 2N 起**。
@@ -190,7 +138,7 @@ try {
 
   const history = [
     { messageId: 526, role: 'USER', type: 'QUESTION', content: '线程池核心数怎么定', createdAt: '2026-11-15T05:00:00Z' },
-    { messageId: 527, role: 'ASSISTANT', type: 'NOTE', content: NOTE_MD, createdAt: '2026-11-15T05:00:30Z' },
+    { messageId: 527, role: 'ASSISTANT', type: 'NOTE', noteSaved: true, content: NOTE_MD, createdAt: '2026-11-15T05:00:30Z' },
     { messageId: 528, role: 'ASSISTANT', type: 'ANSWER', content: '你先说说任务类型，我们再定数量。', createdAt: '2026-11-15T05:01:00Z' }
   ]
 
@@ -200,28 +148,12 @@ try {
 
   console.log('\nSSR · 历史里的一条 NOTE 消息')
 
-  check('NOTE 渲染成卡片：标签 + 标题 + 摘要 + 打开按钮', () => {
-    assert.match(html, /class="note-tag"[^>]*>NOTE</)
-    assert.match(html, /class="note-card-title"[^>]*>笔记：线程池核心数怎么定</)
-    assert.match(html, /class="note-card-summary"[^>]*>结论先说：核心数要看任务类型，IO 密集按 2N 起。/)
-    assert.match(html, /打开笔记 →/)
-  })
-
-  check('标题去掉了 Markdown 井号，摘要剥掉了强调符号', () => {
-    assert.doesNotMatch(html, /<h3 class="note-card-title"[^>]*>#/)
-    assert.doesNotMatch(html, /note-card-summary"[^>]*>[^<]*\*\*/)
-  })
-
-  check('卡片链到详情页，href 指向 /notes/527', () => {
+  check('已保存笔记显示全文和详情链接，普通回答可以保存', () => {
+    assert.match(html, /为什么需要/)
     assert.match(html, /href="\/notes\/527"/)
-  })
-
-  check('同一条 NOTE 的正文没有铺进聊天（FR-03 不刷屏）', () => {
-    assert.doesNotMatch(html, /data-block-key/)
-    // 顶栏那个空的 <h1> 不算：这里查的是「笔记标题被当成正文标题渲染出来了」
-    assert.doesNotMatch(html, /<h1[^>]*>[^<]*笔记/)
-    // 正文第二段的标题只可能来自整篇笔记，卡片上不该出现
-    assert.doesNotMatch(html, /为什么需要/)
+    assert.match(html, /已保存/)
+    assert.match(html, /保存到笔记库/)
+    assert.doesNotMatch(html, /href="\/notes\/528"/)
   })
 
   check('普通回答与用户消息照旧，不被卡片逻辑带跑', () => {
@@ -230,9 +162,6 @@ try {
     assert.match(html, /线程池核心数怎么定/)
   })
 
-  check('卡片里显示字数，便于判断是不是空笔记', () => {
-    assert.match(html, /note-meta"[^>]*>\d+ 字 · 可批注/)
-  })
 } finally {
   await vite.close()
 }

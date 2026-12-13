@@ -234,9 +234,9 @@ func (s server) annotationTarget(w http.ResponseWriter, ctx context.Context, use
 			platform.Error(w, http.StatusBadRequest, "targetId 不合法")
 			return "", false
 		}
-		err = s.app.DB.QueryRowContext(ctx, `SELECT m.content FROM t_message m
+		err = s.app.DB.QueryRowContext(ctx, `SELECT m.note_content FROM t_message m
 			JOIN t_conversation c ON c.id=m.conversation_id
-			WHERE c.user_id=$1 AND m.id=$2 AND m.type='NOTE'`, userID, id).Scan(&result)
+			WHERE c.user_id=$1 AND m.id=$2 AND m.note_saved`, userID, id).Scan(&result)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		platform.Error(w, http.StatusForbidden, "无权访问该正文")

@@ -1,3 +1,22 @@
+:root {
+  --ui-bg: light-dark(#fcfcfc, #151619);
+  --ui-surface: light-dark(#fff, #1c1e23);
+  --ui-surface-soft: light-dark(#f4f4f5, #292c33);
+  --ui-hover: light-dark(#f0f0f2, #30333b);
+  --ui-selected: light-dark(#ececef, #363a43);
+  --ui-ink: light-dark(#0d0d0d, #f1f2f5);
+  --ui-ink-hover: light-dark(#2f2f2f, #d8dae0);
+  --ui-ink-soft: light-dark(#565869, #c2c6d0);
+  --ui-ink-dim: light-dark(#8e8ea0, #a5adbc);
+  --ui-accent: light-dark(#4d6bfe, #92aeff);
+  --ui-danger: light-dark(#b4341a, #ff9186);
+  --ui-error: light-dark(#d14343, #ff9488);
+  --ui-warning-bg: light-dark(#fff7ed, #392823);
+  --ui-edge: 0 0 0;
+}
+:root[data-theme="dark"] { --ui-edge: 255 255 255; }
+button { color: inherit; }
+
 *,
 *::before,
 *::after {
@@ -16,22 +35,22 @@ body {
     'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #0d0d0d;
-  background: #fcfcfc;
+  color: var(--ui-ink);
+  background: var(--ui-bg);
 }
 
-/* 全站浅色令牌：参照 ChatGPT 的 252 底 + 微边框，强调色取 DeepSeek 蓝 */
+/* 全站主题令牌：参照 ChatGPT 的 252 底 + 微边框，强调色取 DeepSeek 蓝 */
 :root {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --surface-soft: #f4f4f5;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.1);
-  --line-soft: rgba(0, 0, 0, 0.06);
-  --brand: #0d0d0d;
-  --accent: #4d6bfe;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --surface-soft: var(--ui-surface-soft);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.1);
+  --line-soft: rgb(var(--ui-edge) / 0.06);
+  --brand: var(--ui-ink);
+  --accent: var(--ui-accent);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }

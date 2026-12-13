@@ -195,7 +195,7 @@ func (s server) runStream(ctx context.Context, cancel context.CancelFunc, w http
 	if input.AsNote && emit("note", map[string]int64{"noteId": id}) != nil {
 		return
 	}
-	_ = emit("done", struct{}{})
+	_ = emit("done", map[string]int64{"messageId": id})
 }
 
 func (s server) history(ctx context.Context, conversationID string) ([]platform.Message, error) {
