@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	dbschema "github.com/LCZcoding/StudyHarness-go/db"
 	"github.com/LCZcoding/StudyHarness-go/internal/core"
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 	"github.com/gin-gonic/gin"
@@ -367,10 +369,7 @@ func TestStreamTextAcrossToolTurns(t *testing.T) {
 
 func TestNoteLibraryUpgradeWithPostgres(t *testing.T) {
 	db := openContractDB(t)
-	ddl, err := os.ReadFile("../../db/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	var err error
 	// 仅在测试专用空 schema 中模拟旧版消息表。
 	if _, err = db.Exec(`alter table t_message drop column note_saved, drop column note_title,
  drop column note_content, drop column note_folder_id`); err != nil {
@@ -382,7 +381,7 @@ func TestNoteLibraryUpgradeWithPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, expected := range []bool{true, false} {
-		if _, err = db.Exec(string(ddl)); err != nil {
+		if err = dbschema.Migrate(context.Background(), db); err != nil {
 			t.Fatal(err)
 		}
 		var saved bool

@@ -2,6 +2,16 @@
 
 发布目标是现有 Azure Linux x86_64 实例中的 `studyharness.service`。每次发布都从 GitHub Actions 手动开始，复用 Go、PostgreSQL 和前端 CI。GitHub runner 构建通过检查的提交，并在上传前确认它仍是 `main` 的最新提交。Azure 校验 SHA-256，切换版本并检查本机 Go 服务与 Nginx HTTPS。启动或健康检查失败时恢复上一版本。工作流随后从公网检查 HTTPS。
 
+## 数据库迁移
+
+正式发布会把 `db/migrations/*.sql` 嵌入同一提交的 Go 程序，通过 `-ldflags '-X main.releaseMigrations=enabled'` 启用迁移。服务器切换版本并重启服务时，新进程用已有的 `DATABASE_URL` 执行检查，完成后才监听 HTTP。发布包后续每次重启都会检查，已执行的脚本会跳过。GitHub 无需持有生产数据库密码，现有 SSH 发布协议保持不变。
+
+- **预检**　勾选 `verify_only` 时不安装新程序，也不执行生产库迁移。CI 在独立 PostgreSQL 实例测试迁移。
+- **首次发布**　先备份数据库。关闭全量初始化时，数据库需已有 V4 或更新的业务结构。服务账号需要建表、修改相关表和回填数据的权限。空库及旧版升级见 [数据库升级](../README.md#数据库升级)。
+- **检查结果**　查看 `journalctl -u studyharness.service` 中的 `Database migrations complete`，或查询 `SELECT version, filename, applied_at FROM t_schema_migration ORDER BY version;`。版本 5 添加笔记文件夹和保存状态，已有完整笔记结构的数据库保留现状。
+- **失败处理**　迁移使用事务级互斥锁，等待锁最多 5 秒。待执行的增量脚本与版本记录在同一事务中提交。脚本报错会回滚该事务，校验值不符会阻止启动。原部署脚本在健康检查失败后尝试恢复旧程序。已经提交的迁移不会随程序回退而撤销。
+- **新增迁移**　从 `0006_描述.sql` 起按连续四位编号命名，描述使用小写英文字母、数字和下划线。同步维护空库的 `db/schema.sql`。新脚本须兼容已建好的空库和上一版本程序，不单独写事务控制语句。已发布脚本保持不变，通过新版本修正。耗时回填应拆开处理，避免超出服务启动和健康检查窗口。
+
 ## 课件预览与故障排查
 
 在 Ubuntu 服务器安装 `sudo apt-get install --no-install-recommends libreoffice-impress fonts-noto-cjk`。CI 里的安装只对构建机生效。服务默认从 PATH 查找 `soffice`，也可配置 `STUDY_SOFFICE` 指向可执行文件。旧版课件首次打开时才会触发转换，`/api/health` 不会检查转换器。

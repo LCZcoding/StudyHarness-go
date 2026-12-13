@@ -39,7 +39,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: ai-agent-frontend/package-lock.json
-      - name: Build Linux amd64 release
+      - name: Build Linux amd64 release with pre-serve database migrations
         env:
           CGO_ENABLED: '0'
           GOOS: linux
@@ -47,7 +47,7 @@ jobs:
         run: |
           release_dir="$RUNNER_TEMP/studyharness"
           mkdir -p "$release_dir"
-          go build -trimpath -o "$release_dir/studyharness" ./cmd/studyharness
+          go build -trimpath -ldflags '-X main.releaseMigrations=enabled' -o "$release_dir/studyharness" ./cmd/studyharness
           npm ci --prefix ai-agent-frontend
           npm run build --prefix ai-agent-frontend -- --outDir "$release_dir/web"
           tar -czf "$RUNNER_TEMP/studyharness.tar.gz" -C "$release_dir" studyharness web
