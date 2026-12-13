@@ -29,26 +29,21 @@
         <div v-if="documentError" class="banner" role="alert">{{ documentError }}</div>
         <div v-if="folderError" class="banner" role="alert">{{ folderError }}</div>
         <p v-if="documentStatus" class="document-status" role="status">{{ documentStatus }}</p>
-        <p v-if="folderUnavailable && !folderError" class="banner" role="alert">文件夹不存在或无权访问。</p>
-        <p v-if="activeFolder" class="upload-destination">当前上传位置 · {{ activeFolder.name }}</p>
         <details class="directory" :open="expanded('tree')" @toggle="remember('tree', $event)">
           <summary>文件夹</summary>
           <div class="folder-tools">
-            <RouterLink v-if="activeFolder" :to="{ name: 'materials' }">返回全部资料</RouterLink>
             <button class="btn ghost sm" :disabled="folderLoading" @click="editFolder()">＋ 新建文件夹</button>
           </div>
-          <details v-for="group in directory" :key="group.id" class="branch"
+          <details v-for="group in directory" :key="group.id" class="branch" :data-folder="group.id"
             :open="expanded(group.id)" @toggle="remember(group.id, $event)">
             <summary>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
               {{ group.name }}
               <small>{{ group.pages.length + group.texts.length }} 份</small>
+              <button v-if="group.folder" type="button" class="rename-folder"
+                :aria-label="`重命名此文件夹，${group.name}`"
+                @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
             </summary>
-            <div v-if="group.folder" class="folder-ops">
-              <RouterLink v-if="activeFolder !== group.folder" :to="{ name: 'materials', query: folderQuery(group.id) }">设为上传位置</RouterLink>
-              <span v-else>当前上传位置</span>
-              <button @click="editFolder(group.folder)">重命名</button>
-            </div>
 
             <section v-if="group.pages.length" class="doc imported">
               <ul class="sections">
@@ -145,10 +140,10 @@
       @cancel.prevent="closeOrganizer">
       <form v-if="organizer" @submit.prevent="saveOrganizer">
         <h3 id="organizer-title">{{ organizerTitle }}</h3>
-        <label v-if="organizer.document" class="field">
+        <label v-if="organizer.document || organizer.file" class="field">
           <span>目标文件夹</span>
           <select v-model="organizerValue" required autofocus :disabled="organizerBusy">
-            <option value="root">根目录</option>
+            <option value="root">未分类</option>
             <option v-for="folder in sortedFolders" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
           </select>
         </label>
@@ -160,7 +155,7 @@
         <div class="dialog-foot">
           <button type="button" class="btn" :disabled="organizerBusy" @click="closeOrganizer">取消</button>
           <button type="submit" class="btn primary" :disabled="organizerBusy || !organizerValue">
-            {{ organizerBusy ? '保存中…' : organizer.document ? '移动' : '保存' }}
+            {{ organizerBusy ? '保存中…' : organizer.file ? '确认导入' : organizer.document ? '移动' : '保存' }}
           </button>
         </div>
       </form>
@@ -197,6 +192,13 @@
         <label class="field">
           <span>正文（{{ pasteContent.length }} / 200000）</span>
           <textarea v-model="pasteContent" maxlength="200000" placeholder="把材料正文粘到这里…" />
+        </label>
+        <label v-if="sortedFolders.length" class="field">
+          <span>目标文件夹</span>
+          <select v-model="pasteFolder" :disabled="saving">
+            <option value="">未分类</option>
+            <option v-for="folder in sortedFolders" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
+          </select>
         </label>
         <p class="dialog-hint">保存后按标题逐章切分，每章生成摘要，章节多时需要等一会儿。</p>
         <p v-if="pasteError" class="dialog-error">{{ pasteError }}</p>
@@ -304,10 +306,7 @@ const importing = ref(false)
 const folders = ref([])
 const folderLoading = ref(true)
 const folderError = ref('')
-const hasFolderQuery = computed(() => 'folder' in route.query)
-const activeFolder = computed(() => folders.value.find(folder => folder.id === route.query.folder))
-const canAddMaterial = computed(() => !hasFolderQuery.value || !!activeFolder.value)
-const folderUnavailable = computed(() => !folderLoading.value && !canAddMaterial.value)
+const canAddMaterial = computed(() => !folderLoading.value && !folderError.value)
 const sortedFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
@@ -326,6 +325,13 @@ function expanded(id) {
     if (saved !== null) return saved === 'true'
   } catch { /* 浏览器禁用存储 */ }
   return id === 'tree' || (id === 'root' && directory.value.some(g => !g.folder && (g.pages.length || g.texts.length)))
+}
+function revealFolder(folderId) {
+  const tree = contentPane.value?.querySelector('.directory')
+  if (!tree) return
+  tree.open = true
+  const branch = [...tree.querySelectorAll('.branch')].find(el => el.dataset.folder === (folderId || 'root'))
+  if (branch) branch.open = true
 }
 function remember(id, event) {
   try { sessionStorage.setItem(scrollKey('expand:' + id), String(event.target.open)) } catch { /* 可选偏好 */ }
@@ -350,6 +356,7 @@ const organizerError = ref('')
 const organizerBusy = ref(false)
 const organizerTitle = computed(() => {
   const action = organizer.value
+  if (action?.file) return `导入 ${action.file.name}`
   if (action?.document) return `移动 ${action.document.docTitle || action.document.filename}`
   return action?.folder ? '重命名文件夹' : '新建文件夹'
 })
@@ -380,6 +387,13 @@ async function saveOrganizer() {
   const action = organizer.value
   const value = organizerValue.value.trim()
   if (!action || !value || organizerBusy.value) return
+  if (action.file) {
+    const folderId = value === 'root' ? undefined : value
+    closeOrganizer()
+    if (action.type === 'study') await importDocument(action.file, folderId)
+    else await uploadChapters(action.file, folderId)
+    return
+  }
   organizerBusy.value = true
   organizerError.value = ''
   try {
@@ -484,14 +498,19 @@ async function onDocumentPicked(event) {
     documentError.value = '请选择 ' + maxStudyDocumentMB + ' MB 以内的 PDF 或 PowerPoint 文件'
     return
   }
+  await showOrganizer({ file, type: 'study' }, 'root')
+}
+
+async function importDocument(file, folderId) {
   importing.value = true
   try {
     const userId = currentUserId.value
-    const doc = await importStudyDocument(file, activeFolder.value?.id)
+    const doc = await importStudyDocument(file, folderId)
     if (doc.format === 'PDF' && userId) {
       await saveCachedDocument(userId, doc, file, () => currentUserId.value === userId).catch(() => {})
     }
     studyDocuments.value.unshift(doc)
+    revealFolder(folderId)
     await router.push({ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) })
   } catch (e) {
     if (!redirectOn401(e, router, route)) {
@@ -567,7 +586,9 @@ async function load() {
   }
 }
 
+const pasteFolder = ref('')
 function openPaste() {
+  pasteFolder.value = ''
   pasteTitle.value = ''
   pasteContent.value = ''
   pasteError.value = ''
@@ -584,9 +605,10 @@ async function savePaste() {
   saving.value = true
   startElapsed()
   try {
-    await createItem(pasteTitle.value.trim(), pasteContent.value, activeFolder.value?.id)
+    await createItem(pasteTitle.value.trim(), pasteContent.value, pasteFolder.value || undefined)
     pasteOpen.value = false
     await load()
+    revealFolder(pasteFolder.value)
   } catch (e) {
     if (redirectOn401(e, router, route)) return
     pasteError.value = messageOf(e, '保存失败，请稍后重试')
@@ -610,10 +632,13 @@ async function onFilePicked(event) {
     error.value = '章节资料文件请控制在 5 MB 以内'
     return
   }
+  await showOrganizer({ file, type: 'knowledge' }, 'root')
+}
+
+async function uploadChapters(file, folderId) {
   uploading.value = true
   startElapsed()
   try {
-    const folderId = activeFolder.value?.id
     let text
     try {
       if (/\.(md|txt)$/i.test(file.name)) text = await file.text()
@@ -633,6 +658,7 @@ async function onFilePicked(event) {
       await uploadItem(file, undefined, folderId)
     }
     await load()
+    revealFolder(folderId)
   } catch (e) {
     if (redirectOn401(e, router, route)) return
     error.value = messageOf(e, '上传失败，请检查文件格式与大小')
@@ -860,15 +886,28 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 .directory { position: relative; padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .directory > summary { line-height: 32px; }
-.folder-tools, .folder-ops { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
+.folder-tools { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
 .folder-tools { position: absolute; right: 16px; top: 16px; }
 .branch { margin: 12px 0 0 14px; border-top: 1px solid var(--line); padding: 16px 0 4px; }
 .branch summary { font-size: 15px; }
 .branch svg { vertical-align: -4px; margin: 0 6px; }
 .branch small { color: var(--ink-soft); margin-left: 8px; font-weight: 400; }
-.folder-ops, .no-files { margin: 14px 0 0 18px; }
-.folder-ops button { color: inherit; }
-.folder-ops :is(button,a):hover, .section-title a:hover { text-decoration: underline; }
+.no-files { margin: 14px 0 0 18px; }
+.rename-folder {
+  margin-left: 10px;
+  padding: 3px 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.rename-folder:hover { color: var(--ink); text-decoration: underline; }
+
+/* 文件名链接覆盖整行，独立操作保留各自的点击区域。 */
+.imported-row { position: relative; isolation: isolate; }
+.imported-row .section-title a::after { content: ''; position: absolute; inset: 0; }
+.imported-row .section-title a:focus-visible::after { outline: 2px solid var(--accent); }
+.imported-row .section-actions > * { position: relative; z-index: 1; }
 .branch .doc { margin: 18px 0 0 18px; }
 .branch .imported-row { padding-block: 12px; align-items: center; }
 .reading-label {

@@ -247,6 +247,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
   await page.locator('input[accept*=".md"]').setInputFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
   })
+  await page.getByRole('button', { name: '确认导入' }).click()
   await page.getByRole('button', { name: '开始学习' }).click()
   await expect(page.locator('.doc-body .katex')).toHaveCount(4)
   await expect(page.locator('.doc-body .katex-display')).toHaveCount(2)
@@ -456,4 +457,57 @@ test('系统深色偏好、手动切换与反馈入口', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/LCZcoding/StudyHarness-go')
   await page.getByRole('button', { name: '意见反馈' }).click()
   await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', 'mailto:3602875868@qq.com')
+})
+
+test('选文件后选择目录，取消不上传，确认导入后进入阅读器', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'math', name: '数学' }, { id: 'ml', name: '机器学习' }]
+  const uploads = []
+  await page.route('/api/study-documents', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    uploads.push(route.request().postDataBuffer().toString())
+    return route.fulfill({ json: { ...pdf, folderId: 'ml' } })
+  })
+  await page.goto('/materials?folder=math')
+  const input = page.locator('input[accept*=".ppt"]')
+  const file = { name: filename, mimeType: 'application/pdf', buffer: samplePDF() }
+  await input.setInputFiles(file)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText(filename)
+  await expect(dialog.locator('select')).toHaveValue('root')
+  await dialog.getByText('取消').click()
+  expect(uploads).toHaveLength(0)
+  await input.setInputFiles(file)
+  await dialog.locator('select').selectOption({ label: '机器学习' })
+  expect(uploads).toHaveLength(0)
+  await dialog.getByText('确认导入').click()
+  await expect(page.locator('canvas')).toBeVisible()
+  expect(uploads).toHaveLength(1)
+  expect(uploads[0]).toContain('name="folderId"\r\n\r\nml')
+  await expect(page).toHaveURL(/folder=ml$/)
+})
+
+test('重命名不切换展开状态，文件空白区和标题可进入阅读器，移动和删除各自独立', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'math', name: '数学' }]
+  state.documents = [{ ...pdf, folderId: 'math' }]
+  await page.goto('/materials?folder=math')
+  await expect(page.getByText('设为上传位置')).toHaveCount(0)
+  const branch = page.locator('.branch[data-folder="math"]')
+  await branch.getByRole('button', { name: /重命名此文件夹/ }).click()
+  await expect(page.getByRole('dialog').locator('input')).toHaveValue('数学')
+  await page.getByRole('dialog').getByText('取消').click()
+  const row = branch.locator('.imported-row')
+  for (const label of ['移动', '删除']) {
+    await row.getByText(label, { exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('dialog').getByText('取消').click()
+    await expect(page).toHaveURL(/materials\?folder=math$/)
+  }
+  const rect = await row.boundingBox()
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await expect(page.locator('canvas')).toBeVisible()
+  await page.getByText('← 返回').click()
+  await row.getByText(filename).click()
+  await expect(page.locator('canvas')).toBeVisible()
 })
