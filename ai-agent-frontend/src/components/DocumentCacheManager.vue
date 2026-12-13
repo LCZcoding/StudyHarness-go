@@ -61,7 +61,7 @@ const groups = computed(() => {
     }[id] || '文件夹不可用')
     if (!result.has(id)) result.set(id, { id, name, entries: [], size: 0, names: new Map() })
     const group = result.get(id)
-    const item = { ...entry, folder: name }
+    const item = { ...entry, name: doc?.filename || entry.name, folder: name }
     const previous = group.names.get(item.name)
     if (previous) previous.duplicate = item.duplicate = true
     group.names.set(item.name, item)

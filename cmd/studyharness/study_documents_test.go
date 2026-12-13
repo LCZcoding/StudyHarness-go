@@ -113,6 +113,16 @@ func TestStudyDocumentsPostgres(t *testing.T) {
 		t.Fatalf("upload: %s", response.Body)
 	}
 	documentPath := "/study-documents/" + doc.ID
+	rename := `{"filename":"算法笔记.pdf"}`
+	call("PATCH", documentPath, strings.NewReader(rename), "application/json", bob, 404)
+	for _, name := range []string{".pdf", "a.pptx", "../abc.pdf", strings.Repeat("a", 252) + ".pdf"} {
+		call("PATCH", documentPath, strings.NewReader(fmt.Sprintf(`{"filename":%q}`, name)), "application/json", alice, 400)
+	}
+	call("PATCH", documentPath, strings.NewReader(rename), "application/json", alice, 200)
+	detail := call("GET", documentPath, nil, "", alice, 200)
+	if !strings.Contains(detail.Body.String(), "算法笔记.pdf") || !strings.Contains(detail.Body.String(), folder.ID) {
+		t.Fatal(detail.Body)
+	}
 	preview := call("GET", documentPath+"/preview-pdf", nil, "", alice, 206, "Range", "bytes=0-7")
 	if preview.Body.String() != string(original.Bytes()[:8]) || preview.Header().Get("Accept-Ranges") != "bytes" {
 		t.Fatalf("PDF range: %v %q", preview.Header(), preview.Body)

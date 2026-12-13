@@ -56,10 +56,13 @@
                     <p class="section-meta">共 {{ doc.pageCount }} {{ doc.format === 'PDF' ? '页' : '张幻灯片' }}</p>
                   </div>
                   <div class="section-actions">
-                    <button type="button" class="btn ghost sm" :aria-label="`移动 ${doc.filename}`" :disabled="folderLoading"
-                      @click="openMove(doc, 'study')">移动</button>
-                    <button type="button" class="btn ghost sm delete-action" :aria-label="`删除 ${doc.filename}`"
-                      @click="openDelete(doc)">删除</button>
+                    <div class="file-menu">
+                      <MoreMenu :label="doc.filename">
+                        <button type="button" :disabled="folderLoading" @click="openMove(doc, 'study')">移动到文件夹</button>
+                        <button type="button" @click="openRename(doc)">重命名</button>
+                        <button type="button" @click="openDelete(doc)">删除文件</button>
+                      </MoreMenu>
+                    </div>
                     <RouterLink
                       class="btn primary sm"
                       :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }"
@@ -148,8 +151,8 @@
           </select>
         </label>
         <label v-else class="field">
-          <span>文件夹名称</span>
-          <input v-model.trim="organizerValue" maxlength="100" required autofocus :disabled="organizerBusy" />
+          <span>{{ organizer.rename ? '文件名称（保留 ' + organizer.ext + '）' : '文件夹名称' }}</span>
+          <input v-model.trim="organizerValue" :maxlength="organizer.rename ? 255 - organizer.ext.length : 100" required autofocus :disabled="organizerBusy" />
         </label>
         <p v-if="organizerError" class="dialog-error" role="alert">{{ organizerError }}</p>
         <div class="dialog-foot">
@@ -266,11 +269,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import MoreMenu from '../components/MoreMenu.vue'
 import PageHeader from '../components/PageHeader.vue'
 import DocumentCacheManager from '../components/DocumentCacheManager.vue'
 import { listDocuments, createItem, uploadItem, moveKnowledgeDocument, deleteKnowledgeDocument } from '../api/knowledge.js'
 import {
-  deleteStudyDocument, importStudyDocument, listStudyDocuments, moveStudyDocument
+  deleteStudyDocument, importStudyDocument, listStudyDocuments, moveStudyDocument, renameStudyDocument
 } from '../api/studyDocuments.js'
 import { listMaterialFolders, createMaterialFolder, renameMaterialFolder } from '../api/materialFolders.js'
 import { guide as requestPracticeGuide } from '../api/practice.js'
@@ -356,6 +360,7 @@ const organizerError = ref('')
 const organizerBusy = ref(false)
 const organizerTitle = computed(() => {
   const action = organizer.value
+  if (action?.rename) return '重命名文件'
   if (action?.file) return `导入 ${action.file.name}`
   if (action?.document) return `移动 ${action.document.docTitle || action.document.filename}`
   return action?.folder ? '重命名文件夹' : '新建文件夹'
@@ -371,6 +376,11 @@ async function showOrganizer(action, value) {
 
 function editFolder(folder) {
   return showOrganizer({ folder }, folder?.name || '')
+}
+
+function openRename(doc) {
+  const dot = doc.filename.lastIndexOf('.')
+  return showOrganizer({ rename: doc, ext: doc.filename.slice(dot) }, doc.filename.slice(0, dot))
 }
 
 function openMove(document, type) {
@@ -397,7 +407,14 @@ async function saveOrganizer() {
   organizerBusy.value = true
   organizerError.value = ''
   try {
-    if (action.document) {
+    if (action.rename) {
+      const suffix = action.ext
+      const filename = value.toLowerCase().endsWith(suffix.toLowerCase())
+        ? value.slice(0, -suffix.length) + suffix
+        : value + suffix
+      const updated = await renameStudyDocument(action.rename.id, filename)
+      action.rename.filename = updated.filename
+    } else if (action.document) {
       const folderId = value === 'root' ? null : value
       if (action.type === 'study') await moveStudyDocument(action.document.id, folderId)
       else await moveKnowledgeDocument(action.document.documentId, folderId)
