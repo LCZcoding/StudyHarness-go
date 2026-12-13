@@ -1,5 +1,7 @@
 # StudyHarness Go
 
+**[在线体验 StudyHarness ↗](https://study.lichangzhuo.xyz/)**
+
 **从一份课件开始，把没听懂的地方变成自己的笔记和复习题。**
 
 [快速开始](#本地运行) · [功能预览](#功能预览) · [环境配置](#配置) · [部署指南](docs/azure-release.md) · [反馈问题](https://github.com/LCZcoding/StudyHarness-go/issues)
