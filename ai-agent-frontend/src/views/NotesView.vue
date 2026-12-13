@@ -2,8 +2,8 @@
   <div class="page">
     <PageHeader
       eyebrow="NOTES · 笔记"
-      title="所有对话里生成的笔记"
-      subtitle="按更新时间倒序。点开就能继续批注、直接改正文。"
+      title="我的笔记"
+      subtitle="从对话中保存笔记，按主题整理、编辑和批注。"
     >
       <template #actions>
         <button type="button" class="btn ghost" :disabled="loading" @click="load">
@@ -12,27 +12,36 @@
       </template>
     </PageHeader>
 
+    <NoteDialog ref="dialog" @changed="load" />
     <main class="content">
+      <aside>
+        <div class="group-head">文件夹 <button title="新建文件夹" aria-label="新建文件夹" @click="dialog.open('新建文件夹')">＋</button></div>
+        <div v-for="g in groups" :key="g.id ?? 'root'" class="group" :class="{ selected: selected === g.id }">
+          <button class="choose" @click="selected = g.id">
+            <span>{{ g.name }}</span><small>{{ notes.filter(n => matches(n, g.id)).length }}</small>
+          </button>
+          <MoreMenu v-if="typeof g.id === 'number'" :label="g.name">
+            <button @click="dialog.open('重命名文件夹', g)">重命名</button>
+            <button @click="dialog.open('删除文件夹', g)">删除文件夹</button>
+          </MoreMenu>
+        </div>
+      </aside>
       <div class="inner">
         <div v-if="error" class="banner">{{ error }}</div>
 
-        <!-- 空态：笔记的唯一产出入口是对话里的开关，所以引导回对话，不引导「新建」 -->
-        <div v-if="!loading && !notes.length && !error" class="empty">
+        <div v-if="!loading && !filtered.length && !error" class="empty">
           <h2>还没有笔记</h2>
-          <p>
-            在对话里打开「生成笔记」开关再提问，AI 会把这一轮讲清楚的东西写成一篇可批注的笔记，
-            生成后就会出现在这里。
-          </p>
+          <p>阅读 AI 回复后，点击「保存到笔记库」即可收藏。</p>
           <RouterLink class="btn primary" :to="{ name: 'guide' }">去对话</RouterLink>
         </div>
 
-        <ul v-if="notes.length" class="list">
-          <li v-for="n in notes" :key="n.messageId" class="row">
+        <ul v-if="filtered.length" class="list">
+          <li v-for="n in filtered" :key="n.messageId" class="row">
             <RouterLink
               class="row-link"
               :to="{ name: 'note-detail', params: { messageId: n.messageId } }"
             >
-              <h2 class="row-title">{{ card(n).title }}</h2>
+              <h2 class="row-title">{{ n.title || card(n).title }}</h2>
               <p class="row-summary">{{ card(n).summary }}</p>
               <p class="row-meta">
                 <span>{{ card(n).chars.toLocaleString('zh-CN') }} 字</span>
@@ -42,6 +51,11 @@
                 <span>更新于 {{ formatTime(n.updatedAt) }}</span>
               </p>
             </RouterLink>
+            <MoreMenu :label="n.title || card(n).title">
+              <button @click="dialog.open('移动笔记', n)">移动到文件夹</button>
+              <button @click="dialog.open('重命名笔记', n)">重命名</button>
+              <button @click="dialog.open('删除笔记', n)">删除笔记</button>
+            </MoreMenu>
           </li>
         </ul>
 
@@ -52,23 +66,23 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import NoteDialog from '../components/NoteDialog.vue'
+import MoreMenu from '../components/MoreMenu.vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
-import { list as listNotes } from '../api/notes.js'
+import { list as listNotes, folders as listFolders } from '../api/notes.js'
 import { noteCardOf } from '../utils/noteCard.js'
 import { redirectOn401, messageOf } from '../utils/apiError.js'
 
-/**
- * 笔记列表页（FR-14，plan.md 5.2 #8）。
- *
- * 只做三件事：拉列表、把每条渲染成一行、点开进详情页。
- * 标题 / 摘要 / 字数字段**不在后端返回**，一律走 utils/noteCard.js 的 noteCardOf() ——
- * 聊天卡片、这个列表、详情页顶栏三处标题必须逐字相同，多写一份实现迟早漂移。
- *
- * props.initialNotes 只给 SSR 自检注入数据用（与 AnnotatableDoc 的 initialAnnotations 同一做法）：
- * SSR 不执行 onMounted，没有它就只能验加载态，验不到列表长什么样。生产路径不传。
- */
+const dialog = ref(null)
+const folders = ref([])
+const selected = ref('all')
+const groups = computed(() => [
+  { id: 'all', name: '全部笔记' }, { id: null, name: '未分类' }, ...folders.value
+])
+const matches = (n, id) => id === 'all' || (n.folderId ?? null) === id
+const filtered = computed(() => notes.value.filter(n => matches(n, selected.value)))
 const props = defineProps({
   initialNotes: { type: Array, default: null }
 })
@@ -113,7 +127,16 @@ async function load() {
   try {
     // 顺序由后端 ORDER BY updated_at DESC 决定，前端不再二次排序 —— 否则会出现
     // 「列表按 A 排、翻页按 B 排」两套口径
-    notes.value = await listNotes()
+    const [items, dirs] = await Promise.all([listNotes(), listFolders()])
+    while (items.length && items.length % 50 === 0) {
+      const next = await listNotes(50, items.length)
+      if (!next.length) break
+      items.push(...next)
+    }
+    cardCache.clear()
+    notes.value = items
+    folders.value = dirs
+    if (!groups.value.some(g => g.id === selected.value)) selected.value = 'all'
   } catch (e) {
     if (redirectOn401(e, router, route)) return
     error.value = messageOf(e, '笔记列表加载失败，请稍后重试')
@@ -128,12 +151,12 @@ onMounted(load)
 <style scoped>
 /* 与资料库、笔记详情页共用同一套浅色令牌 */
 .page {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
   --radius-pill: 999px;
 
   height: 100%;
@@ -161,23 +184,23 @@ onMounted(load)
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .btn.primary {
-  background: #0d0d0d;
-  border-color: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-surface);
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .btn.ghost {
   color: var(--ink-soft);
@@ -191,9 +214,9 @@ onMounted(load)
   margin-bottom: 20px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 
@@ -214,7 +237,7 @@ onMounted(load)
   transition: background 0.16s ease;
 }
 .row-link:hover {
-  background: rgba(0, 0, 0, 0.02);
+  background: rgb(var(--ui-edge) / 0.02);
 }
 .row-title {
   margin: 0;
@@ -245,7 +268,7 @@ onMounted(load)
   color: var(--ink-dim);
 }
 .sep {
-  color: rgba(0, 0, 0, 0.2);
+  color: rgb(var(--ui-edge) / 0.2);
 }
 
 /* ---------- 空态与加载 ---------- */
@@ -290,5 +313,22 @@ onMounted(load)
   .row-link {
     transition: none;
   }
+}
+.content { display: flex; align-items: flex-start; }
+.inner { flex: 1; min-width: 0; }
+aside { width: clamp(190px, 21%, 280px); padding: 28px 16px; font-size: 14px; }
+.group, .group-head, .choose, .row { display: flex; align-items: center; gap: 10px; }
+.group-head, .choose { justify-content: space-between; padding: 10px; }
+.group-head { font-weight: 650; }
+.group-head button { font-size: 20px; }
+.group { border-radius: 10px; padding-right: 8px; margin: 3px 0; }
+.group:hover, .selected { background: var(--surface-soft); }
+.choose, .row-link { flex: 1; min-width: 0; text-align: left; font-size: inherit; }
+.choose span { overflow-wrap: anywhere; }
+small { color: var(--ink-soft); }
+@media (max-width: 720px) {
+  .content { display: block; }
+  aside { width: 100%; padding-bottom: 0; }
+  .row-meta { flex-wrap: wrap; }
 }
 </style>

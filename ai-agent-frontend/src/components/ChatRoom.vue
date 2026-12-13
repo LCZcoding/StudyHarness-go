@@ -1,5 +1,6 @@
 <template>
   <section :class="['chat-room', `theme-${theme}`]">
+    <NoteDialog ref="noteDialog" @changed="item => item.noteSaved = true" />
     <!-- 顶部：会话信息 -->
     <header class="chat-header">
       <div class="h-left">
@@ -13,7 +14,8 @@
         </div>
       </div>
       <div class="h-right">
-        <div v-if="chatId" class="room-id" :title="chatId">
+        <ProjectLinks v-if="theme === 'guide'" />
+        <div v-else-if="chatId" class="room-id" :title="chatId">
           <span class="rid-label">CHAT ID</span>
           <span class="rid-value">{{ shortChatId }}</span>
         </div>
@@ -35,7 +37,7 @@
       </div>
 
       <template v-else>
-        <div v-for="m in messages" :key="m.id" :class="['msg-row', m.role]">
+        <div v-for="(m, index) in messages" :key="m.id" :class="['msg-row', m.role]">
           <div v-if="m.role === 'ai'" class="avatar sm"><BrandMark /></div>
           <div class="col">
             <span class="name">{{ m.role === 'user' ? userName : aiName }} · {{ m.time }}</span>
@@ -62,30 +64,7 @@
               </div>
             </div>
 
-            <!-- 笔记消息：聊天里只留一张卡片，不铺全文（spec FR-03） -->
-            <div v-if="m.role === 'ai' && m.type === 'NOTE'" class="note-slot">
-              <!-- 收到 note 帧 = 后端确认已落库，这时才有可点开的笔记 -->
-              <div v-if="m.noteId" class="note-card">
-                <div class="note-card-head">
-                  <span class="note-tag">NOTE</span>
-                  <span class="note-meta">{{ noteCard(m).chars }} 字 · 可批注</span>
-                </div>
-                <h3 class="note-card-title">{{ noteCard(m).title }}</h3>
-                <p v-if="noteCard(m).summary" class="note-card-summary">{{ noteCard(m).summary }}</p>
-                <RouterLink
-                  class="note-card-open"
-                  :to="{ name: 'note-detail', params: { messageId: m.noteId } }"
-                >打开笔记 →</RouterLink>
-              </div>
-              <!-- 生成中：半篇 Markdown 铺在聊天里对用户没用，只报一句进行中 -->
-              <div v-else-if="streaming" class="note-pending">
-                <span class="note-pending-dot"></span>正在写成一篇笔记…
-              </div>
-              <!-- 没拿到 noteId（流中断 / error 帧）：把已收到的内容降级成正文，别让内容白丢 -->
-              <p v-else class="note-fallback">{{ m.content || '（这篇笔记没有生成成功，可以再试一次）' }}</p>
-            </div>
-
-            <div v-else :class="['bubble', m.role]">
+            <div :class="['bubble', m.role]">
               <template v-if="m.role === 'ai' && m.content">
                 <template v-for="(seg, idx) in renderedSegments(m)" :key="idx">
                   <div v-if="seg.type === 'step'" class="step-seg">
@@ -99,6 +78,16 @@
               <span v-else-if="streaming && m.role === 'ai'" class="caret"></span>
             </div>
 
+            <div v-if="m.role === 'ai' && m.messageId && theme === 'guide'" class="answer-actions">
+              <button @click="copyAnswer(m)">{{ copied === m ? '已复制' : '复制' }}</button>
+              <button v-if="messages[index - 1]?.role === 'user'" :disabled="streaming"
+                title="在当前会话中重新发送原问题，保留原回复" @click="send(messages[index - 1].content, m.type)">重新生成</button>
+              <RouterLink v-if="m.noteSaved" :to="{ name: 'note-detail', params: { messageId: m.messageId } }">✓ 已保存</RouterLink>
+              <button v-else @click="noteDialog.open('保存到笔记库', m)">
+                <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8"><path d="M5 3h14v18l-7-5-7 5z"/></svg>
+                保存到笔记库
+              </button>
+            </div>
             <!-- RAG 召回片段：只在 AI 消息、且本轮开了资料检索时出现 -->
             <div v-if="m.role === 'ai' && m.sources?.length" class="sources-block">
               <div class="sources-title">参考了 {{ m.sources.length }} 段资料</div>
@@ -167,7 +156,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { streamChat } from '../api/chatStream.js'
 import { renderMarkdown } from '../utils/markdown.js'
-import { noteCardOf } from '../utils/noteCard.js'
+import NoteDialog from './NoteDialog.vue'
+import ProjectLinks from './ProjectLinks.vue'
 import BrandMark from './BrandMark.vue'
 
 const props = defineProps({
@@ -219,21 +209,14 @@ let msgSeq = 0
 
 const shortChatId = computed(() => props.chatId.replace(/-/g, '').slice(0, 12))
 
-/**
- * 卡片文案（标题 / 摘要 / 字数）按「笔记 id + 正文长度」缓存。
- * 模板里要取三样，而列表在流式期间会因为别的消息变化反复重渲染；
- * 每条都重新扫一遍整篇 Markdown 是白烧 CPU。笔记卡片只在 note 帧之后才渲染，
- * 那时正文已定稿，缓存基本不会失效。
- */
-const cardCache = new Map()
-function noteCard(m) {
-  const key = `${m.noteId}:${m.content.length}`
-  let card = cardCache.get(key)
-  if (!card) {
-    card = noteCardOf(m.content)
-    cardCache.set(key, card)
-  }
-  return card
+const noteDialog = ref(null)
+const copied = ref(null)
+async function copyAnswer(m) {
+  try {
+    await navigator.clipboard.writeText(m.content)
+    copied.value = m
+    setTimeout(() => { if (copied.value === m) copied.value = null }, 1800)
+  } catch { window.alert('复制失败，请选中正文手动复制') }
 }
 
 function nowText() {
@@ -246,10 +229,9 @@ function addMessage(role, content = '', type = 'ANSWER') {
     role,
     content,
     time: nowText(),
-    // type=NOTE 的消息在聊天里渲染成卡片；noteId 是 note 帧带回来的落库 id，
-    // 没有它就只能退化成普通正文（生成失败时内容不至于丢）
     type,
-    noteId: null,
+    messageId: null,
+    noteSaved: false,
     // 这三个字段不落库：只活在本次会话的内存里，刷新即消失（本次刻意不做持久化）
     sources: [], // RAG 召回片段
     tools: [], // 工具调用记录，按 id 合并 start/end
@@ -259,15 +241,15 @@ function addMessage(role, content = '', type = 'ANSWER') {
   return messages.value[messages.value.length - 1]
 }
 
-async function send(picked) {
+async function send(picked, retryType) {
   if (streaming.value) return
   const text = (picked !== undefined ? picked : input.value).trim()
   if (!text) return
   // 先存一份：父组件收到 sent 会立刻把开关复位，而请求还要等懒创建会话才发出去
-  const wantNote = props.asNote
+  const wantNote = retryType ? retryType === 'NOTE' : props.asNote
 
   addMessage('user', text)
-  input.value = ''
+  if (!retryType) input.value = ''
   nextTick(autoResize)
 
   const aiMsg = addMessage('ai', '', wantNote ? 'NOTE' : 'ANSWER')
@@ -300,13 +282,8 @@ async function send(picked) {
       upsertTool(aiMsg, payload)
       return
     }
-    if (name === 'note') {
-      // 笔记已落库：拿到 id 才能渲染卡片、点开详情页。帧序保证它一定在 done 之前
-      aiMsg.type = 'NOTE'
-      aiMsg.noteId = payload?.noteId ?? null
-      return
-    }
     if (name === 'done') {
+      aiMsg.messageId = payload?.messageId
       // 后端明确说"本轮已落库"，可以立刻收尾；随后流关闭还会再调一次 finish，靠幂等挡住
       finish()
       return
@@ -476,18 +453,15 @@ watch(
     const items = list || []
     // 让新的本地消息 id 从「历史里最大 messageId」往后排，避免与历史行的 :key 撞号
     msgSeq = items.reduce((max, m) => Math.max(max, Number(m.messageId) || 0), 0)
-    // 换会话：上一批笔记的卡片文案缓存一起丢掉，别让旧笔记白占内存
-    cardCache.clear()
     // 历史消息没有工具/来源事件（本次不做事件落库），但字段必须存在，否则模板里到处判空
     messages.value = items.map((m) => ({
       id: m.messageId,
       role: m.role === 'USER' ? 'user' : 'ai',
       content: m.content,
       time: formatHistoryTime(m.createdAt),
-      // 历史里的 NOTE 靠 T004 补的 type 字段认出来（TC-08）；认不出就会铺一整篇正文
-      type: m.type === 'NOTE' ? 'NOTE' : 'ANSWER',
-      // 历史行自己就是那条笔记消息：id 即 messageId，可点进详情页
-      noteId: m.type === 'NOTE' ? m.messageId : null,
+      type: m.type,
+      messageId: ['NOTE', 'ANSWER'].includes(m.type) ? m.messageId : null,
+      noteSaved: m.noteSaved,
       sources: [],
       tools: [],
       errorText: ''
@@ -516,16 +490,16 @@ onBeforeUnmount(closeSource)
   display: flex;
   flex-direction: column;
   /* 浅色聊天界面：白底、AI 回答平铺、用户消息浅灰气泡（参考 ChatGPT 网页版） */
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --text: #0d0d0d;
-  --muted: #8e8ea0;
-  --ink-soft: #565869;
-  --accent: #4d6bfe;
-  --panel: #ffffff;
+  --bg: var(--ui-surface);
+  --surface: var(--ui-surface);
+  --text: var(--ui-ink);
+  --muted: var(--ui-ink-dim);
+  --ink-soft: var(--ui-ink-soft);
+  --accent: var(--ui-accent);
+  --panel: var(--ui-surface);
   --ai-bubble: transparent;
-  --user-bubble: #f4f4f5;
-  --border: rgba(0, 0, 0, 0.08);
+  --user-bubble: var(--ui-surface-soft);
+  --border: rgb(var(--ui-edge) / 0.08);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   background: var(--bg);
   color: var(--text);
@@ -533,26 +507,26 @@ onBeforeUnmount(closeSource)
 
 /* ===== 问题引导解决助手：浅色中性 + DeepSeek 蓝强调 ===== */
 .theme-guide {
-  --text: #0d0d0d;
-  --muted: #8e8ea0;
-  --accent: #4d6bfe;
-  --panel: #ffffff;
+  --text: var(--ui-ink);
+  --muted: var(--ui-ink-dim);
+  --accent: var(--ui-accent);
+  --panel: var(--ui-surface);
   --ai-bubble: transparent;
-  --user-bubble: #f4f4f5;
-  --border: rgba(0, 0, 0, 0.08);
-  background: #ffffff;
+  --user-bubble: var(--ui-surface-soft);
+  --border: rgb(var(--ui-edge) / 0.08);
+  background: var(--ui-surface);
 }
 
 /* ===== 超级智能体：同一套浅色令牌（该主题当前没有路由使用） ===== */
 .theme-manus {
-  --text: #0d0d0d;
-  --muted: #8e8ea0;
-  --accent: #4d6bfe;
-  --panel: #ffffff;
+  --text: var(--ui-ink);
+  --muted: var(--ui-ink-dim);
+  --accent: var(--ui-accent);
+  --panel: var(--ui-surface);
   --ai-bubble: transparent;
-  --user-bubble: #f4f4f5;
-  --border: rgba(0, 0, 0, 0.08);
-  background: #ffffff;
+  --user-bubble: var(--ui-surface-soft);
+  --border: rgb(var(--ui-edge) / 0.08);
+  background: var(--ui-surface);
 }
 
 /* ===== 顶栏：56px、无渐变、只留一条极浅分割线 ===== */
@@ -564,7 +538,7 @@ onBeforeUnmount(closeSource)
   gap: 20px;
   padding: 10px 16px;
   min-height: 56px;
-  background: #ffffff;
+  background: var(--ui-surface);
   border-bottom: 1px solid var(--border);
 }
 
@@ -586,8 +560,8 @@ onBeforeUnmount(closeSource)
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.3px;
-  color: #ffffff;
-  background: #0d0d0d;
+  color: var(--ui-surface);
+  background: var(--ui-ink);
 }
 .avatar.sm {
   width: 26px;
@@ -595,7 +569,7 @@ onBeforeUnmount(closeSource)
   font-size: 9.5px;
 }
 .avatar.user-av {
-  background: #ececef;
+  background: var(--ui-selected);
   color: var(--ink-soft);
 }
 
@@ -633,7 +607,7 @@ onBeforeUnmount(closeSource)
   background: var(--muted);
 }
 .dot.on {
-  background: #10a37f;
+  background: light-dark(#10a37f, #6dd7b5);
   box-shadow: 0 0 0 0 rgba(16, 163, 127, 0.4);
   animation: pulse 1.2s infinite;
 }
@@ -681,7 +655,7 @@ onBeforeUnmount(closeSource)
   width: 8px;
 }
 .messages::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.12);
+  background: rgb(var(--ui-edge) / 0.12);
   border-radius: 4px;
 }
 
@@ -710,8 +684,8 @@ onBeforeUnmount(closeSource)
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.3px;
-  color: #ffffff;
-  background: #0d0d0d;
+  color: var(--ui-surface);
+  background: var(--ui-ink);
   margin-bottom: 8px;
 }
 .empty h2 {
@@ -740,13 +714,13 @@ onBeforeUnmount(closeSource)
   font-size: 13px;
   color: var(--ink-soft);
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(0, 0, 0, 0.16);
-  background: #ffffff;
+  border: 1px solid rgb(var(--ui-edge) / 0.16);
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 .suggestions button:hover {
   background: var(--user-bubble);
-  border-color: rgba(0, 0, 0, 0.22);
+  border-color: rgb(var(--ui-edge) / 0.22);
   color: var(--text);
 }
 
@@ -808,8 +782,8 @@ onBeforeUnmount(closeSource)
   padding: 8px 10px;
   margin-bottom: 10px;
   border-radius: 10px;
-  border-left: 2px solid rgba(0, 0, 0, 0.2);
-  background: #f7f7f8;
+  border-left: 2px solid rgb(var(--ui-edge) / 0.2);
+  background: light-dark(#f7f7f8, #262932);
 }
 .step-seg:last-child {
   margin-bottom: 0;
@@ -821,8 +795,8 @@ onBeforeUnmount(closeSource)
   font-size: 10.5px;
   font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #ffffff;
-  background: #0d0d0d;
+  color: var(--ui-surface);
+  background: var(--ui-ink);
   border-radius: 5px;
   white-space: nowrap;
 }
@@ -894,7 +868,7 @@ onBeforeUnmount(closeSource)
   padding: 1px 5px;
   border: 0;
   border-radius: 5px;
-  background: rgba(0, 0, 0, 0.05);
+  background: rgb(var(--ui-edge) / 0.05);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
 }
@@ -903,7 +877,7 @@ onBeforeUnmount(closeSource)
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #f7f7f8;
+  background: light-dark(#f7f7f8, #262932);
   overflow-x: auto;
 }
 .text-seg.md :deep(pre code) {
@@ -989,14 +963,14 @@ onBeforeUnmount(closeSource)
   margin: 0 auto;
   padding: 7px 8px 7px 18px;
   border-radius: 26px;
-  background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  background: var(--ui-surface);
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  box-shadow: 0 2px 8px rgb(var(--ui-edge) / 0.04);
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 .composer-box:focus-within {
-  border-color: rgba(0, 0, 0, 0.22);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.07);
+  border-color: rgb(var(--ui-edge) / 0.22);
+  box-shadow: 0 2px 12px rgb(var(--ui-edge) / 0.07);
 }
 .composer-box textarea {
   flex: 1;
@@ -1011,7 +985,7 @@ onBeforeUnmount(closeSource)
   max-height: 136px;
 }
 .composer-box textarea::placeholder {
-  color: #9b9ba8;
+  color: light-dark(#9b9ba8, #b8bfcc);
 }
 .actions {
   display: flex;
@@ -1033,26 +1007,26 @@ onBeforeUnmount(closeSource)
   width: 38px;
   height: 38px;
   flex: none;
-  background: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  color: var(--ui-surface);
 }
 .send svg {
   display: block;
 }
 .send:disabled {
-  background: #e5e5e8;
-  color: #a9a9b4;
+  background: light-dark(#e5e5e8, #262932);
+  color: light-dark(#a9a9b4, #b8bfcc);
   cursor: not-allowed;
 }
 .send:not(:disabled):hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .stop {
   height: 38px;
   padding: 0 14px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  border: 1px solid rgb(var(--ui-edge) / 0.12);
   color: var(--ink-soft);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .stop:hover {
   background: var(--user-bubble);
@@ -1125,7 +1099,7 @@ onBeforeUnmount(closeSource)
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fafafa;
+  background: light-dark(#fafafa, #262932);
 }
 
 .trace-title {
@@ -1157,11 +1131,11 @@ onBeforeUnmount(closeSource)
   animation: toolBlink 1s ease-in-out infinite;
 }
 .tool-row.done .tool-dot {
-  background: #10a37f;
+  background: light-dark(#10a37f, #6dd7b5);
   animation: none;
 }
 .tool-row.bad .tool-dot {
-  background: #d14343;
+  background: var(--ui-error);
   animation: none;
 }
 @keyframes toolBlink {
@@ -1178,7 +1152,7 @@ onBeforeUnmount(closeSource)
   color: var(--muted);
 }
 .tool-status.bad {
-  color: #d14343;
+  color: var(--ui-error);
 }
 
 .tool-detail {
@@ -1194,7 +1168,7 @@ onBeforeUnmount(closeSource)
   margin: 4px 0 0;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--ui-surface);
   border: 1px solid var(--border);
   font-size: 11.5px;
   line-height: 1.6;
@@ -1245,121 +1219,14 @@ a.src-title:hover {
 .ai-error {
   margin: 6px 0 0;
   font-size: 12px;
-  color: #d14343;
+  color: var(--ui-error);
 }
 
-/* ===== 笔记卡片：一条 NOTE 消息在聊天里只占一张卡（FR-03） ===== */
-.note-slot {
-  max-width: 100%;
-}
-
-.note-card {
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-.note-card:hover {
-  border-color: rgba(0, 0, 0, 0.16);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-}
-
-.note-card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.note-tag {
-  flex: none;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: #0d0d0d;
-  color: #ffffff;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
-  line-height: 1.7;
-}
-
-.note-meta {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.note-card-title {
-  margin: 0 0 6px;
-  font-size: 15.5px;
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: -0.01em;
-  color: var(--text);
-}
-
-/* 摘要固定两行：卡片是入口，不是阅读器 */
-.note-card-summary {
-  margin: 0 0 12px;
-  font-size: 13px;
-  line-height: 1.72;
-  color: var(--ink-soft);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.note-card-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #ffffff;
-  font-size: 12.5px;
-  color: var(--text);
-  text-decoration: none;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-.note-card-open:hover {
-  background: var(--user-bubble);
-  border-color: rgba(0, 0, 0, 0.2);
-}
-
-/* 生成中：只报一句进度，不把半篇 Markdown 摊在聊天里 */
-.note-pending {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.note-pending-dot {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: toolBlink 1s ease-in-out infinite;
-}
-
-/* 失败降级：把已经收到的内容当普通正文显示，用户至少能看到生成到哪儿 */
-.note-fallback {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.75;
-  color: var(--text);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
+.answer-actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 13px; color: var(--ink-soft); }
+.answer-actions button, .answer-actions a { display: flex; align-items: center; gap: 5px; font: inherit; color: inherit; text-decoration: none; }
+.answer-actions :is(a,button):hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   .tool-dot { animation: none; }
-  .note-pending-dot { animation: none; }
+
 }
 </style>

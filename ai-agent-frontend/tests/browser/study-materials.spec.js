@@ -106,7 +106,7 @@ test('课件预览服务返回 503 时提示检查转换器', async ({ page }) =
     await route.fulfill({ status: 503 })
   })
   await page.goto('/materials')
-  await page.getByRole('link', { name: '打开批注' }).click()
+  await page.getByRole('link', { name: '开始学习' }).click()
   await expect(page.getByRole('progressbar', { name: '正在准备页面预览' })).toBeVisible()
   await expect(page.getByText(/已等待 [1-9]\d* 秒/)).toBeVisible()
   release()
@@ -139,7 +139,7 @@ test('中文标题的选区覆盖笔画底部，缩放后仍可从底部划词',
   await stubSite(page)
   await page.route('**/preview-pdf', route => route.fulfill({ body: data, contentType: 'application/pdf' }))
   await page.goto('/materials')
-  await page.getByRole('link', { name: '打开批注' }).click()
+  await page.getByRole('link', { name: '开始学习' }).click()
   await expect(page.getByLabel('可选中的页面文字')).toContainText('降维算法')
   const canvas = page.locator('.sheet canvas')
   // 从渲染像素独立测量标题，避免用文字层自己的坐标来验证自己。
@@ -184,7 +184,7 @@ test('原页划词请求带上同页文字和准确偏移', async ({ page }) => 
     ...route.request().postDataJSON(), id: 1, answer: '说明'
   } }))
   await page.goto('/materials')
-  await page.getByRole('link', { name: '打开批注' }).click()
+  await page.getByRole('link', { name: '开始学习' }).click()
   const text = page.getByLabel('可选中的页面文字')
   await expect(text).toContainText('Study materials')
   await text.evaluate(el => {
@@ -204,7 +204,7 @@ test('原页划词请求带上同页文字和准确偏移', async ({ page }) => 
 test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服务器原件均不清理缓存', async ({ page }) => {
   const state = await stubSite(page)
   await page.goto('/materials')
-  await page.getByRole('link', { name: '打开批注' }).click()
+  await page.getByRole('link', { name: '开始学习' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   await expect(page.getByLabel('可选中的页面文字')).toContainText('Study materials')
   await page.getByRole('link', { name: '← 返回', exact: true }).click()
@@ -213,7 +213,7 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
   await expect(cache).toContainText(filename)
   await expect(cache).toContainText('1 份')
 
-  await page.getByRole('link', { name: '打开批注' }).click()
+  await page.getByRole('link', { name: '开始学习' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   expect(state.downloads).toBe(1)
   await page.getByRole('link', { name: '← 返回', exact: true }).click()
@@ -226,7 +226,7 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
 
   await page.getByRole('button', { name: '删除 ' + filename }).click()
   await page.getByRole('button', { name: '永久删除' }).click()
-  await expect(page.getByRole('link', { name: '打开批注' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '开始学习' })).toHaveCount(0)
   await cache.locator(':scope > summary').click()
   await expect(cache).toContainText(filename)
   await cache.getByRole('button', { name: '删除缓存' }).click()
@@ -316,7 +316,7 @@ test('公开友链、密码显隐、登录首页和退出确认', async ({ page 
   await page.getByRole('link', { name: '友链' }).click()
   await page.getByText('← 返回').click()
   await page.getByRole('button', { name: '退出登录' }).click()
-  await page.getByText('取消').click()
+  await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   expect(state.user).toBe('alice')
   await page.getByRole('button', { name: '退出登录' }).click()
   await page.getByText('确认退出').click()
@@ -329,8 +329,8 @@ test('同名缓存按资料库分组，阅读后返回原文件夹', async ({ pa
   state.folders = [{ id: 'a', name: '数学' }, { id: 'b', name: '英语' }]
   state.documents = [{ ...pdf, folderId: 'a' }, { ...pdf, id: 'other', folderId: 'b' }]
   await page.goto('/materials')
-  await page.getByRole('link', { name: '数学' }).click()
-  await page.getByRole('link', { name: '打开批注' }).click()
+  await page.locator('.branch > summary').filter({ hasText: '数学' }).click()
+  await page.getByRole('link', { name: '开始学习' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   await page.getByText('← 返回').click()
   await expect(page).toHaveURL(/materials\?folder=a$/)
@@ -358,14 +358,14 @@ test('登录前查看友链后仍能恢复指定资料夹', async ({ page }) => 
   await page.getByPlaceholder('请输入用户名').fill('alice')
   await page.getByPlaceholder('请输入密码').fill('example')
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '数学' })).toBeVisible()
+  await expect(page.locator('.branch[open] > summary').filter({ hasText: '数学' })).toBeVisible()
   await page.getByText('← 返回').click()
   await expect(page).toHaveURL(/\/materials$/)
   await page.getByText('← 返回').click()
   await expect(page).toHaveURL(/\/guide$/)
 })
 
-test('自动填充没有触发输入事件时仍可登录，友链紧邻退出登录上方', async ({ page }) => {
+test('自动填充没有触发输入事件时仍可登录，友链、主题、设置、退出登录按顺序显示', async ({ page }) => {
   const state = await stubSite(page)
   state.user = null
   await page.goto('/login')
@@ -385,7 +385,75 @@ test('自动填充没有触发输入事件时仍可登录，友链紧邻退出�
   await expect(friends).toBeVisible()
   const link = await friends.boundingBox()
   const logout = await page.getByRole('button', { name: '退出登录' }).boundingBox()
-  const gap = logout.y - link.y - link.height
-  expect(gap).toBeGreaterThanOrEqual(0)
-  expect(gap).toBeLessThan(16)
+  const theme = await page.getByRole('button', { name: /切换到.*模式/ }).boundingBox()
+  const settings = await page.getByRole('link', { name: '设置', exact: true }).boundingBox()
+  expect(link.y).toBeLessThan(theme.y)
+  expect(theme.y).toBeLessThan(settings.y)
+  expect(settings.y).toBeLessThan(logout.y)
+})
+
+test('生成笔记后手动收藏，刷新后可改名和移除，原对话仍在', async ({ page }) => {
+  await stubSite(page)
+  const message = { messageId: 42, role: 'ASSISTANT', type: 'NOTE', content: '# 统计学\n\n样本均值', noteSaved: false }
+  const metadata = { folderId: 1, title: '统计学' }
+  let writes = 0
+  await page.route('/api/conversations/demo/messages', route => route.fulfill({ json: { messages: [] } }))
+  await page.route('/api/ai/chat/stream', route => {
+    expect(route.request().postDataJSON().asNote).toBe(true)
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'event: delta\ndata: ' + JSON.stringify({ text: message.content }) +
+        '\n\nevent: note\ndata: {"noteId":42}\n\nevent: done\ndata: {"messageId":42}\n\n'
+    })
+  })
+  await page.route('/api/notes/folders', route => route.fulfill({ json: [{ id: 1, name: '数学' }] }))
+  await page.route('/api/notes/42', route => {
+    writes++
+    message.noteSaved = route.request().method() !== 'DELETE'
+    if (message.noteSaved) Object.assign(metadata, route.request().postDataJSON())
+    return route.fulfill({ json: message })
+  })
+  await page.route('/api/notes?*', route => route.fulfill({ json: message.noteSaved ? [{ ...message, ...metadata }] : [] }))
+  await page.goto('/guide/demo')
+  await page.getByRole('button', { name: '生成笔记', exact: true }).click()
+  await page.locator('.chat-room textarea').fill('整理成复习笔记')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByText('样本均值')).toBeVisible()
+  expect(writes).toBe(0)
+  const save = page.getByRole('button', { name: '保存到笔记库' })
+  await save.click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('select').selectOption({ label: '数学' })
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('✓ 已保存')).toBeVisible()
+  expect(writes).toBe(1)
+  expect(metadata.folderId).toBe(1)
+  await page.route('/api/conversations/demo/messages', route => route.fulfill({ json: { messages: [message] } }))
+  await page.reload()
+  await expect(page.getByText('✓ 已保存')).toBeVisible()
+  await page.goto('/notes')
+  await page.getByRole('button', { name: '统计学 更多操作' }).click()
+  await page.getByRole('button', { name: '重命名' }).click()
+  await dialog.locator('input').fill('统计学基础')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('button', { name: '统计学基础 更多操作' }).click()
+  await page.getByRole('button', { name: '删除笔记' }).click()
+  expect(writes).toBe(2)
+  await dialog.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('还没有笔记')).toBeVisible()
+  await page.goto('/guide/demo')
+  await expect(save).toBeVisible()
+  await expect(page.getByText('样本均值')).toBeVisible()
+})
+
+test('系统深色偏好、手动切换与反馈入口', async ({ page }) => {
+  await stubSite(page)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/guide')
+  await page.getByRole('button', { name: '切换到浅色模式' }).click()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '切换到深色模式' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/LCZcoding/StudyHarness-go')
+  await page.getByRole('button', { name: '意见反馈' }).click()
+  await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', 'mailto:3602875868@qq.com')
 })

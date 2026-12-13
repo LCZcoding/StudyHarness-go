@@ -73,7 +73,7 @@ const docRef = ref(null)
 
 // 顶栏标题取笔记自己的第一个标题（与聊天的卡片同源，同一个 noteCard 工具），
 // 而不是写死一句通用文案 —— 从卡片点进来，卡片上那句话应该还在页头
-const title = computed(() => (note.value ? noteTitle(markdown.value) : '笔记'))
+const title = computed(() => (note.value ? note.value.title || noteTitle(markdown.value) : '笔记'))
 
 const subtitle = computed(() => {
   if (!note.value) return '正在取笔记正文'
@@ -178,11 +178,11 @@ watch(
 <style scoped>
 /* 与阅读页共用同一套浅色令牌，两个页面的观感必须一致 */
 .page {
-  --bg: #fcfcfc;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
+  --bg: var(--ui-bg);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
   --radius-pill: 999px;
 
   height: 100%;
@@ -207,14 +207,14 @@ watch(
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 
 /* 保存态是本页唯一的全局反馈：编辑按钮在组件里，页面只能靠顶栏这一小块说话 */
@@ -226,15 +226,15 @@ watch(
 }
 .save-state.busy {
   color: var(--ink-soft);
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .save-state.ok {
-  color: #1a7f4b;
-  background: #eaf7f0;
+  color: light-dark(#1a7f4b, #6dd7b5);
+  background: light-dark(#eaf7f0, #203247);
 }
 .save-state.fail {
-  color: #b4341a;
-  background: #fff1ec;
+  color: var(--ui-danger);
+  background: light-dark(#fff1ec, #373028);
 }
 
 .banner {
@@ -247,9 +247,9 @@ watch(
   margin: 20px auto 0;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 .banner-retry {
@@ -257,12 +257,12 @@ watch(
   padding: 5px 12px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(180, 52, 26, 0.3);
-  background: #ffffff;
-  color: #b4341a;
+  background: var(--ui-surface);
+  color: var(--ui-danger);
   font-size: 12px;
 }
 .banner-retry:hover {
-  background: #fff1ec;
+  background: light-dark(#fff1ec, #373028);
 }
 .loading {
   margin: 0;

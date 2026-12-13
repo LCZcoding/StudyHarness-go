@@ -28,8 +28,8 @@ defineProps({
   justify-content: space-between;
   gap: 20px;
   padding: 26px 32px 18px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  background: #fcfcfc;
+  border-bottom: 1px solid rgb(var(--ui-edge) / 0.06);
+  background: var(--ui-bg);
 }
 .topbar-text {
   min-width: 0;
@@ -37,19 +37,19 @@ defineProps({
 .eyebrow {
   font-size: 11px;
   letter-spacing: 2px;
-  color: #8e8ea0;
+  color: var(--ui-ink-dim);
 }
 .title {
   margin: 6px 0 0;
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.2px;
-  color: #0d0d0d;
+  color: var(--ui-ink);
 }
 .subtitle {
   margin: 5px 0 0;
   font-size: 13.5px;
-  color: #6e6e80;
+  color: light-dark(#6e6e80, #b8bfcc);
 }
 .top-actions {
   display: flex;

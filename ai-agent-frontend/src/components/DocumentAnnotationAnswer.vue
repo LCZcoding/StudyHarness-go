@@ -77,7 +77,7 @@ const html = computed(() => {
 .document-answer { white-space: normal; }
 .document-answer :deep(p) { margin: 0 0 0.65em; }
 .document-answer :deep(p:last-child) { margin-bottom: 0; }
-.document-answer :deep(.quote-hit) { background: #f4d693; color: inherit; }
+.document-answer :deep(.quote-hit) { background: light-dark(#f4d693, #624b29); color: inherit; }
 .document-answer :deep(ol), .document-answer :deep(ul) { margin: 0.5em 0; padding-left: 1.4em; }
 .document-answer :deep(pre), .document-answer :deep(.math-block) {
   display: block;

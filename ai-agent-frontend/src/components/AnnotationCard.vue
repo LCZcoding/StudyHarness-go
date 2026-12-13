@@ -189,7 +189,7 @@ function forwardError(msg) { emit('error', msg) }
   margin: 0 0 10px;
   font-size: 13px;
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 1px 2px rgb(var(--ui-edge) / 0.03);
 }
 .annotation-card.is-stale {
   border-style: dashed;
@@ -228,7 +228,7 @@ function forwardError(msg) { emit('error', msg) }
   color: var(--ink-dim);
 }
 .tag.edited { color: var(--accent); border-color: rgba(77, 107, 254, 0.35); }
-.tag.stale { color: #a5650b; border-color: rgba(165, 101, 11, 0.35); }
+.tag.stale { color: light-dark(#a5650b, #efbd73); border-color: rgba(165, 101, 11, 0.35); }
 .tag.level { background: var(--surface-soft); }
 .question {
   font-size: 12.5px;
@@ -246,9 +246,9 @@ function forwardError(msg) { emit('error', msg) }
 /* 与正文 .quote-hit 同一套荧光黄。正文那条是 scoped + .doc-body :deep()，
    管不到右栏卡片，所以这里单独补一份（不进全局样式，避免污染其它页面）。 */
 .answer mark.quote-hit {
-  background: #faeeda;
-  color: #854f0b;
-  border-bottom: 2px solid #ef9f27;
+  background: light-dark(#faeeda, #373028);
+  color: light-dark(#854f0b, #efbd73);
+  border-bottom: 2px solid light-dark(#ef9f27, #efbd73);
   border-radius: 2px;
   padding: 1px 2px;
 }
@@ -263,7 +263,7 @@ function forwardError(msg) { emit('error', msg) }
   color: var(--ink-dim);
 }
 .link-btn:hover { color: var(--accent); }
-.link-btn.danger:hover { color: #d3453b; }
+.link-btn.danger:hover { color: light-dark(#d3453b, #ff9589); }
 .link-btn:disabled, .primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .edit-box textarea {
   width: 100%;
@@ -287,7 +287,7 @@ function forwardError(msg) { emit('error', msg) }
   font-size: 11.5px;
   padding: 4px 12px;
   border-radius: 6px;
-  color: #fff;
+  color: var(--ui-surface);
   background: var(--accent);
   border: 1px solid var(--accent);
 }
@@ -298,13 +298,13 @@ function forwardError(msg) { emit('error', msg) }
   margin-top: 10px;
   padding: 3px 10px;
   font-size: 11.5px;
-  color: #185fa5;
-  background: #e6f1fb;
-  border: 1px solid #b5d4f4;
+  color: light-dark(#185fa5, #91b7ff);
+  background: light-dark(#e6f1fb, #203247);
+  border: 1px solid light-dark(#b5d4f4, #364b66);
   border-radius: 6px;
   line-height: 1.6;
 }
-.fold-toggle:hover { background: #d3e6fa; }
+.fold-toggle:hover { background: light-dark(#d3e6fa, #203247); }
 .fold-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
 .fold-toggle .chev { font-size: 12px; width: 9px; }
 .annotation-children { margin: 0; }

@@ -292,17 +292,17 @@ onMounted(load)
 <style scoped>
 /* 浅色令牌：与 ChatGPT / DeepSeek 网页版一致 */
 .page {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
-  --brand: #0d0d0d;
-  --brand-lit: #4d6bfe;
-  --good: #10a37f;
-  --warn: #d97706;
-  --bad: #b4341a;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
+  --brand: var(--ui-ink);
+  --brand-lit: var(--ui-accent);
+  --good: light-dark(#10a37f, #6dd7b5);
+  --warn: light-dark(#d97706, #efbd73);
+  --bad: var(--ui-danger);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -335,31 +335,31 @@ onMounted(load)
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .btn.primary {
-  background: #0d0d0d;
-  border-color: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-surface);
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .btn.ghost {
-  border-color: rgba(0, 0, 0, 0.14);
+  border-color: rgb(var(--ui-edge) / 0.14);
   color: var(--ink-soft);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .btn.ghost:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
   color: var(--ink);
 }
 .btn:disabled {
@@ -371,9 +371,9 @@ onMounted(load)
   margin-bottom: 20px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 .loading {
@@ -403,14 +403,14 @@ onMounted(load)
   height: 3px;
   margin: 14px 0 8px;
   border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.07);
+  background: rgb(var(--ui-edge) / 0.07);
   overflow: hidden;
 }
 .quiz-progress i {
   display: block;
   height: 100%;
   border-radius: var(--radius-pill);
-  background: #0d0d0d;
+  background: var(--ui-ink);
   transition: width 0.5s var(--ease);
 }
 
@@ -440,12 +440,12 @@ onMounted(load)
   border-radius: 6px;
   font-size: 10.5px;
   letter-spacing: 0.4px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink-soft);
 }
 .kind.explain {
   border-color: rgba(77, 107, 254, 0.28);
-  color: #4d6bfe;
+  color: var(--ui-accent);
 }
 .qtarget {
   flex: 1 1 0;
@@ -477,7 +477,7 @@ onMounted(load)
   color: var(--bad);
 }
 .tag.skipped {
-  background: rgba(0, 0, 0, 0.05);
+  background: rgb(var(--ui-edge) / 0.05);
   color: var(--ink-soft);
 }
 .qtext {
@@ -495,8 +495,8 @@ onMounted(load)
   resize: vertical;
   padding: 13px 15px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #ffffff;
+  border: 1px solid rgb(var(--ui-edge) / 0.12);
+  background: var(--ui-surface);
   color: var(--ink);
   font-size: 14px;
   line-height: 1.8;
@@ -507,7 +507,7 @@ onMounted(load)
   border-color: rgba(0, 0, 0, 0.32);
 }
 .q-body textarea::placeholder {
-  color: #9b9ba8;
+  color: light-dark(#9b9ba8, #b8bfcc);
 }
 .q-body textarea:disabled {
   opacity: 0.6;
@@ -534,7 +534,7 @@ onMounted(load)
 .qerror {
   margin: 10px 0 0;
   font-size: 12.5px;
-  color: #b4341a;
+  color: var(--ui-danger);
 }
 
 /* ---------- 判分结果 ---------- */
@@ -551,7 +551,7 @@ onMounted(load)
   margin: 0;
   font-size: 13.5px;
   line-height: 1.85;
-  color: #33343a;
+  color: light-dark(#33343a, #e8e9ee);
 }
 .gaps {
   margin: 14px 0 0;
@@ -568,7 +568,7 @@ onMounted(load)
   border-left: 2px solid rgba(217, 119, 6, 0.45);
   font-size: 12.5px;
   line-height: 1.75;
-  color: #5c4a22;
+  color: light-dark(#5c4a22, #efbd73);
 }
 .gaps li b {
   flex: none;
@@ -616,7 +616,7 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   padding: 24px;
-  background: #ffffff;
+  background: var(--ui-surface);
   border-left: 1px solid var(--line);
   overflow-y: auto;
 }
@@ -646,13 +646,13 @@ onMounted(load)
 }
 .bubble.me {
   align-self: flex-end;
-  background: #f4f4f5;
-  color: #0d0d0d;
+  background: var(--ui-surface-soft);
+  color: var(--ui-ink);
 }
 .bubble.ai {
-  background: #ffffff;
+  background: var(--ui-surface);
   border: 1px solid var(--line);
-  color: #33343a;
+  color: light-dark(#33343a, #e8e9ee);
 }
 .bubble .who {
   display: block;
@@ -708,7 +708,7 @@ onMounted(load)
 .md :deep(code) {
   padding: 1px 5px;
   border-radius: 5px;
-  background: rgba(0, 0, 0, 0.05);
+  background: rgb(var(--ui-edge) / 0.05);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
 }
@@ -717,7 +717,7 @@ onMounted(load)
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f7f7f8;
+  background: light-dark(#f7f7f8, #262932);
   overflow-x: auto;
 }
 .md :deep(pre code) {
@@ -768,8 +768,8 @@ onMounted(load)
   min-width: 0;
   padding: 10px 14px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #ffffff;
+  border: 1px solid rgb(var(--ui-edge) / 0.12);
+  background: var(--ui-surface);
   color: var(--ink);
   outline: none;
   transition: border-color 0.16s ease;

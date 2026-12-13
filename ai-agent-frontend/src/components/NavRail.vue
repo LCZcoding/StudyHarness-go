@@ -14,6 +14,19 @@
       <span v-if="item.to === '/friends'">友链</span>
     </RouterLink>
 
+    <button class="rail-item" :aria-label="themeLabel" :title="themeLabel" @click="toggleTheme">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <g v-if="dark"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        <path v-else d="M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10Z"/>
+      </svg>
+    </button>
+    <RouterLink to="/settings" class="rail-item settings" active-class="active" title="设置" aria-label="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+        <path d="M9.5 2h5l.6 2.6 1.9 1.1 2.6-.7 2.4 4.2-2 1.9v2l2 1.8-2.4 4.1-2.6-.7-1.9 1.1-.6 2.6h-5l-.6-2.6L7 18.3l-2.6.7L2 14.9 4 13v-2L2 9.2 4.4 5l2.6.7 1.9-1.1Z"/>
+        <circle cx="12" cy="12" r="3.5"/>
+      </svg>
+      <span>管理秘钥</span>
+    </RouterLink>
     <div class="rail-foot">
       <button class="logout" type="button" @click="error = ''; dialog.showModal()" aria-label="退出登录">
         <svg viewBox="0 0 24 24" width="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -41,6 +54,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { logout } from '../api/auth.js'
 import { currentUsername, clearAuth } from '../stores/auth.js'
 
+import { dark, toggleTheme } from '../stores/theme.js'
+const themeLabel = computed(() => dark.value ? '切换到浅色模式' : '切换到深色模式')
 const route = useRoute()
 const router = useRouter()
 const dialog = ref(null)
@@ -93,11 +108,6 @@ const items = [
     path: '<path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/>'
   },
   {
-    to: '/settings',
-    label: '设置',
-    path: '<path d="M4 7h16M4 17h16M9 4v6m6 4v6"/>'
-  },
-  {
     to: '/friends',
     label: '友链',
     path: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>'
@@ -119,23 +129,23 @@ const avatarText = computed(() => (currentUsername.value || '我').slice(0, 1))
   align-items: center;
   gap: 4px;
   padding: 16px 0 14px;
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
-  background: #fcfcfc;
+  border-right: 1px solid rgb(var(--ui-edge) / 0.06);
+  background: var(--ui-bg);
 }
 
 .rail { overflow-y: auto; }
 .rail-item { flex: none; }
-.rail-item.friends { margin-top: auto; height: 50px; gap: 2px; align-content: center; font-size: 11px; color: #27272a; }
+.rail-item.friends { margin-top: auto; height: 50px; gap: 2px; align-content: center; font-size: 11px; color: light-dark(#27272a, #e8e9ee); }
 .rail-foot { display: grid; justify-items: center; gap: 12px; }
-.logout { display: grid; justify-items: center; gap: 4px; padding: 8px 0; color: #565869; font-size: 11px; }
-.logout:hover, [role="alert"] { color: #b42318; }
+.logout { display: grid; justify-items: center; gap: 4px; padding: 8px 0; color: var(--ui-ink-soft); font-size: 11px; }
+.logout:hover, [role="alert"] { color: light-dark(#b42318, #ff9589); }
 dialog { width: min(340px, 90vw); padding: 22px; border: 0; border-radius: 16px; }
 dialog::backdrop { background: #1115; }
 h2 { margin: 0; font-size: 18px; }
 p { font-size: 14px; overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: end; gap: 8px; }
-.actions button { border: 1px solid #ddd; border-radius: 20px; padding: 8px 16px; }
-.actions button:last-child { background: #171717; color: white; }
+.actions button { border: 1px solid light-dark(#ddd, #404550); border-radius: 20px; padding: 8px 16px; }
+.actions button:last-child { background: light-dark(#171717, #e8e9ee); color: var(--ui-surface); }
 .rail-item {
   position: relative;
   width: 40px;
@@ -143,20 +153,21 @@ p { font-size: 14px; overflow-wrap: anywhere; }
   display: grid;
   place-items: center;
   border-radius: 10px;
-  color: #7b7b88;
+  color: light-dark(#7b7b88, #b8bfcc);
   transition: background 0.16s ease, color 0.16s ease;
 }
+.rail-item.settings { width: 52px; height: 52px; gap: 4px; align-content: center; font-size: 11px; color: var(--ink-soft); }
 .rail-item svg {
   width: 19px;
   height: 19px;
 }
 .rail-item:hover {
-  background: #f0f0f2;
-  color: #0d0d0d;
+  background: var(--ui-hover);
+  color: var(--ui-ink);
 }
 .rail-item.active {
-  background: #ececef;
-  color: #0d0d0d;
+  background: var(--ui-selected);
+  color: var(--ui-ink);
 }
 
 .avatar {
@@ -165,8 +176,8 @@ p { font-size: 14px; overflow-wrap: anywhere; }
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #ececef;
-  color: #0d0d0d;
+  background: var(--ui-selected);
+  color: var(--ui-ink);
   font-size: 12px;
   font-weight: 600;
 }

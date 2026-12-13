@@ -51,7 +51,7 @@ const target = computed(() => {
 .shell {
   height: 100%;
   display: flex;
-  background: #fcfcfc;
+  background: var(--ui-bg);
 }
 .shell-body {
   display: flex;

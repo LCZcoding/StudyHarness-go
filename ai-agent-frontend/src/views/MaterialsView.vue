@@ -26,123 +26,116 @@
         <div v-if="documentError" class="banner" role="alert">{{ documentError }}</div>
         <div v-if="folderError" class="banner" role="alert">{{ folderError }}</div>
         <p v-if="documentStatus" class="document-status" role="status">{{ documentStatus }}</p>
+        <p v-if="folderUnavailable && !folderError" class="banner" role="alert">文件夹不存在或无权访问。</p>
+        <p v-if="activeFolder" class="upload-destination">当前上传位置 · {{ activeFolder.name }}</p>
+        <details class="directory" :open="expanded('tree')" @toggle="remember('tree', $event)">
+          <summary>文件夹</summary>
+          <div class="folder-tools">
+            <RouterLink v-if="activeFolder" :to="{ name: 'materials' }">返回全部资料</RouterLink>
+            <button class="btn ghost sm" :disabled="folderLoading" @click="editFolder()">＋ 新建文件夹</button>
+          </div>
+          <details v-for="group in directory" :key="group.id" class="branch"
+            :open="expanded(group.id)" @toggle="remember(group.id, $event)">
+            <summary>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
+              {{ group.name }}
+              <small>{{ group.pages.length + group.texts.length }} 份</small>
+            </summary>
+            <div v-if="group.folder" class="folder-ops">
+              <RouterLink v-if="activeFolder !== group.folder" :to="{ name: 'materials', query: folderQuery(group.id) }">设为上传位置</RouterLink>
+              <span v-else>当前上传位置</span>
+              <button @click="editFolder(group.folder)">重命名</button>
+            </div>
+
+            <section v-if="group.pages.length" class="doc imported">
+              <header class="doc-head">
+                <h2 class="doc-title">资料阅读与AI批注</h2>
+              </header>
+              <ul class="sections">
+                <li v-for="doc in group.pages" :key="doc.id" class="section imported-row">
+                  <span class="format">{{ doc.format }}</span>
+                  <div class="section-body">
+                    <h3 class="section-title">
+                      <RouterLink :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }">{{ doc.filename }}</RouterLink>
+                    </h3>
+                    <p class="section-meta">共 {{ doc.pageCount }} {{ doc.format === 'PDF' ? '页' : '张幻灯片' }}</p>
+                  </div>
+                  <div class="section-actions">
+                    <button type="button" class="btn ghost sm" :aria-label="`移动 ${doc.filename}`" :disabled="folderLoading"
+                      @click="openMove(doc, 'study')">移动</button>
+                    <button type="button" class="btn ghost sm delete-action" :aria-label="`删除 ${doc.filename}`"
+                      @click="openDelete(doc)">删除</button>
+                    <RouterLink
+                      class="btn primary sm"
+                      :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }"
+                    >开始学习</RouterLink>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            <p v-if="!group.pages.length && !group.texts.length" class="no-files">暂无资料</p>
+            <section v-for="doc in group.texts" :key="doc.documentId || doc.docTitle" class="doc">
+              <header class="doc-head">
+                <div class="doc-text">
+                  <h2 class="doc-title">{{ doc.docTitle }}</h2>
+                  <p class="doc-meta">
+                    共 {{ doc.sectionCount }} 章 · 已通过 {{ doc.passedCount }} 章
+                  </p>
+                </div>
+                <div class="doc-tools">
+                  <div class="doc-progress" :title="`已通过 ${doc.passedCount} / ${doc.sectionCount}`">
+                    <i :style="{ width: percentOf(doc) }"></i>
+                  </div>
+                  <button v-if="doc.documentId" type="button" class="btn ghost sm" :aria-label="`移动 ${doc.docTitle}`"
+                    :disabled="folderLoading"
+                    @click="openMove(doc, 'knowledge')">移动</button>
+                  <button type="button" class="btn ghost sm delete-action" :aria-label="`删除 ${doc.docTitle}`"
+                    @click="openDelete(doc, 'knowledge')">删除</button>
+                </div>
+              </header>
+
+              <ul class="sections">
+                <li v-for="section in doc.sections" :key="section.knowledgeItemId" class="section">
+                  <span class="section-no">{{ String(section.sectionNo).padStart(2, '0') }}</span>
+
+                  <div class="section-body">
+                    <h3 class="section-title">{{ section.title }}</h3>
+                    <p class="section-summary">{{ section.summary || '本章摘要生成失败，不影响阅读与出题' }}</p>
+                    <p class="section-meta">
+                      <span class="dot" :class="statusKey(section.status)"></span>
+                      {{ statusLabel(section.status) }}
+                      <span class="sep">·</span>
+                      {{ formatChars(section.chars) }}
+                    </p>
+                  </div>
+
+                  <div class="section-actions">
+                    <button
+                      type="button"
+                      class="btn ghost sm"
+                      :disabled="practiceBusy"
+                      @click="openPractice(section)"
+                    >
+                      怎么练
+                    </button>
+                    <button
+                      type="button"
+                      class="btn primary sm"
+                      @click="openSection(section, doc.folderId)"
+                    >
+                      开始学习
+                    </button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+          </details>
+        </details>
         <DocumentCacheManager :folders="folders" :documents="studyDocuments"
                               :pending="folderLoading || documentLoading"
                               :unavailable="!!(folderError || documentError)" />
-
-        <nav v-if="hasFolderQuery" class="folder-path" aria-label="资料位置">
-          <RouterLink :to="{ name: 'materials' }">资料库</RouterLink>
-          <span aria-hidden="true">›</span>
-          <h2 aria-current="page">{{ activeFolder?.name || '文件夹' }}</h2>
-          <button v-if="activeFolder" type="button" class="btn ghost sm" @click="editFolder(activeFolder)">
-            重命名
-          </button>
-        </nav>
-        <section v-else class="folders" aria-labelledby="folder-heading">
-          <div class="folder-head">
-            <h2 id="folder-heading">文件夹</h2>
-            <button type="button" class="btn ghost sm" :disabled="folderLoading" @click="editFolder()">新建文件夹</button>
-          </div>
-          <ul v-if="sortedFolders.length" class="folder-list">
-            <li v-for="folder in sortedFolders" :key="folder.id">
-              <RouterLink :to="{ name: 'materials', query: folderQuery(folder.id) }" class="folder-link">
-                {{ folder.name }}
-              </RouterLink>
-              <button type="button" class="btn ghost sm" :aria-label="`重命名 ${folder.name}`" @click="editFolder(folder)">
-                重命名
-              </button>
-            </li>
-          </ul>
-        </section>
-
-        <p v-if="folderUnavailable && !folderError" class="banner" role="alert">文件夹不存在或无权访问。</p>
-
-        <section v-if="visibleStudyDocuments.length" class="doc imported">
-          <header class="doc-head">
-            <h2 class="doc-title">原页阅读与批注</h2>
-          </header>
-          <ul class="sections">
-            <li v-for="doc in visibleStudyDocuments" :key="doc.id" class="section imported-row">
-              <span class="format">{{ doc.format }}</span>
-              <div class="section-body">
-                <h3 class="section-title">{{ doc.filename }}</h3>
-                <p class="section-meta">共 {{ doc.pageCount }} {{ doc.format === 'PDF' ? '页' : '张幻灯片' }}</p>
-              </div>
-              <div class="section-actions">
-                <button type="button" class="btn ghost sm" :aria-label="`移动 ${doc.filename}`" :disabled="folderLoading"
-                  @click="openMove(doc, 'study')">移动</button>
-                <button type="button" class="btn ghost sm delete-action" :aria-label="`删除 ${doc.filename}`"
-                  @click="openDelete(doc)">删除</button>
-                <RouterLink
-                  class="btn primary sm"
-                  :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }"
-                >打开批注</RouterLink>
-              </div>
-            </li>
-          </ul>
-        </section>
-
-        <!-- 空态 -->
-        <div v-if="!loading && !documentLoading && !folderLoading && !folderUnavailable && !visibleDocs.length && !visibleStudyDocuments.length" class="empty">
-          <h2>{{ activeFolder ? '这个文件夹还没有资料' : '根目录还没有资料' }}</h2>
-          <p>上传 .md / .txt / .pdf 可按章节学习。导入 PDF / PPT 可阅读原页并向 AI 提问。</p>
-        </div>
-
-        <section v-for="doc in visibleDocs" :key="doc.documentId || doc.docTitle" class="doc">
-          <header class="doc-head">
-            <div class="doc-text">
-              <h2 class="doc-title">{{ doc.docTitle }}</h2>
-              <p class="doc-meta">
-                共 {{ doc.sectionCount }} 章 · 已通过 {{ doc.passedCount }} 章
-              </p>
-            </div>
-            <div class="doc-tools">
-              <div class="doc-progress" :title="`已通过 ${doc.passedCount} / ${doc.sectionCount}`">
-                <i :style="{ width: percentOf(doc) }"></i>
-              </div>
-              <button v-if="doc.documentId" type="button" class="btn ghost sm" :aria-label="`移动 ${doc.docTitle}`"
-                :disabled="folderLoading"
-                @click="openMove(doc, 'knowledge')">移动</button>
-              <button type="button" class="btn ghost sm delete-action" :aria-label="`删除 ${doc.docTitle}`"
-                @click="openDelete(doc, 'knowledge')">删除</button>
-            </div>
-          </header>
-
-          <ul class="sections">
-            <li v-for="section in doc.sections" :key="section.knowledgeItemId" class="section">
-              <span class="section-no">{{ String(section.sectionNo).padStart(2, '0') }}</span>
-
-              <div class="section-body">
-                <h3 class="section-title">{{ section.title }}</h3>
-                <p class="section-summary">{{ section.summary || '本章摘要生成失败，不影响阅读与出题' }}</p>
-                <p class="section-meta">
-                  <span class="dot" :class="statusKey(section.status)"></span>
-                  {{ statusLabel(section.status) }}
-                  <span class="sep">·</span>
-                  {{ formatChars(section.chars) }}
-                </p>
-              </div>
-
-              <div class="section-actions">
-                <button
-                  type="button"
-                  class="btn ghost sm"
-                  :disabled="practiceBusy"
-                  @click="openPractice(section)"
-                >
-                  怎么练
-                </button>
-                <button
-                  type="button"
-                  class="btn primary sm"
-                  @click="openSection(section)"
-                >
-                  开始学习
-                </button>
-              </div>
-            </li>
-          </ul>
-        </section>
 
         <p v-if="loading || documentLoading || folderLoading" class="loading" role="status">加载中…</p>
       </div>
@@ -318,12 +311,25 @@ const folderUnavailable = computed(() => !folderLoading.value && !canAddMaterial
 const sortedFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
-function inCurrentFolder(document) {
-  return canAddMaterial.value && (document.folderId || null) === (activeFolder.value?.id ?? null)
-}
+const directory = computed(() => [...sortedFolders.value, null].map(folder => ({
+  folder,
+  id: folder?.id || 'root',
+  name: folder?.name || '未分类',
+  pages: studyDocuments.value.filter(d => (d.folderId || null) === (folder?.id || null)),
+  texts: docs.value.filter(d => (d.folderId || null) === (folder?.id || null))
+})))
 
-const visibleDocs = computed(() => docs.value.filter(inCurrentFolder))
-const visibleStudyDocuments = computed(() => studyDocuments.value.filter(inCurrentFolder))
+function expanded(id) {
+  if (route.query.folder === id) return true
+  try {
+    const saved = sessionStorage.getItem(scrollKey('expand:' + id))
+    if (saved !== null) return saved === 'true'
+  } catch { /* 浏览器禁用存储 */ }
+  return id === 'tree' || (id === 'root' && directory.value.some(g => !g.folder && (g.pages.length || g.texts.length)))
+}
+function remember(id, event) {
+  try { sessionStorage.setItem(scrollKey('expand:' + id), String(event.target.open)) } catch { /* 可选偏好 */ }
+}
 
 async function loadFolders() {
   try {
@@ -636,9 +642,9 @@ async function onFilePicked(event) {
   }
 }
 
-function openSection(section) {
+function openSection(section, folderId) {
   router.push({
-    name: 'section-read', params: { knowledgeItemId: section.knowledgeItemId }, query: folderQuery(activeFolder.value?.id)
+    name: 'section-read', params: { knowledgeItemId: section.knowledgeItemId }, query: folderQuery(folderId)
   })
 }
 
@@ -694,16 +700,16 @@ const contentPane = ref(null)
 function scrollKey(path) {
   return 'materials-scroll:' + currentUserId.value + ':' + path
 }
-function savePosition(to, from) {
+function savePosition() {
   if (!contentPane.value) return
   try {
-    sessionStorage.setItem(scrollKey(from.fullPath), String(contentPane.value.scrollTop))
+    sessionStorage.setItem(scrollKey('directory'), String(contentPane.value.scrollTop))
   } catch { /* 浏览器可能禁用存储 */ }
 }
 function restorePosition() {
   if (!contentPane.value) return
   try {
-    contentPane.value.scrollTop = Number(sessionStorage.getItem(scrollKey(route.fullPath))) || 0
+    contentPane.value.scrollTop = Number(sessionStorage.getItem(scrollKey('directory'))) || 0
   } catch { contentPane.value.scrollTop = 0 }
 }
 onBeforeRouteLeave(savePosition)
@@ -729,15 +735,15 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 <style scoped>
 /* 设计令牌：浅色底 + 黑主按钮 + DeepSeek 蓝强调（对齐 ChatGPT / DeepSeek 网页版） */
 .page {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
-  --brand: #0d0d0d;
-  --brand-lit: #4d6bfe;
-  --amber: #d97706;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
+  --brand: var(--ui-ink);
+  --brand-lit: var(--ui-accent);
+  --amber: light-dark(#d97706, #efbd73);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -753,8 +759,8 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 }
 .inner {
   max-width: 1040px;
-  margin: 0 auto;
-  padding: 32px 32px 72px;
+  margin: 0;
+  padding: 28px 32px 72px;
 }
 .page :deep(.top-actions) {
   max-width: 100%;
@@ -764,10 +770,10 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   flex: none;
   min-width: 48px;
   padding: 6px;
-  border: 1px solid #e4ded0;
+  border: 1px solid light-dark(#e4ded0, #404550);
   border-radius: 6px;
-  background: #f7f3ea;
-  color: #715323;
+  background: light-dark(#f7f3ea, #373028);
+  color: light-dark(#715323, #efbd73);
   font-size: 11px;
   font-weight: 700;
   text-align: center;
@@ -788,43 +794,43 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .btn.primary {
-  background: #0d0d0d;
-  border-color: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-surface);
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .btn.ghost {
-  border-color: rgba(0, 0, 0, 0.14);
+  border-color: rgb(var(--ui-edge) / 0.14);
   color: var(--ink-soft);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .btn.ghost:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
   color: var(--ink);
 }
 .btn.ghost.delete-action {
-  color: #9d2f21;
+  color: light-dark(#9d2f21, #ff9589);
 }
 .btn.destructive {
-  border-color: #9d2f21;
-  background: #9d2f21;
-  color: #fff;
+  border-color: light-dark(#9d2f21, #ff9589);
+  background: light-dark(#9d2f21, #ff9589);
+  color: var(--ui-surface);
 }
 .btn.destructive:hover {
-  background: #82251a;
+  background: light-dark(#82251a, #ff9589);
 }
 .btn.sm {
   padding: 8px 15px;
@@ -839,9 +845,9 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   margin-bottom: 20px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 .document-status {
@@ -851,67 +857,25 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   overflow-wrap: anywhere;
 }
 
-.folders,
-.folder-path {
-  margin-bottom: 34px;
-}
-.folder-head,
-.folder-path,
-.folder-list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.folder-head,
-.folder-list li {
-  justify-content: space-between;
-}
-.folder-head h2,
-.folder-path h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.folder-path {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.folder-path > a {
-  color: var(--ink-soft);
-  white-space: nowrap;
-}
-.folder-path .btn {
-  margin-left: auto;
-}
-.folder-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: 10px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.folder-list li {
-  min-width: 0;
-  padding: 4px 8px 4px 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.folder-link {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 12px;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.folder-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.directory { position: relative; padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.directory > summary { line-height: 32px; }
+.folder-tools, .folder-ops { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
+.folder-tools { position: absolute; right: 16px; top: 16px; }
+.branch { margin: 12px 0 0 14px; border-top: 1px solid var(--line); padding: 16px 0 4px; }
+.branch summary { font-size: 15px; }
+.branch svg { vertical-align: -4px; margin: 0 6px; }
+.branch small { color: var(--ink-soft); margin-left: 8px; font-weight: 400; }
+.folder-ops, .no-files { margin: 14px 0 0 18px; }
+.folder-ops button { color: inherit; }
+.folder-ops :is(button,a):hover, .section-title a:hover { text-decoration: underline; }
+.branch .doc { margin: 18px 0 0 18px; }
+.branch .imported-row { padding-block: 12px; align-items: center; }
+.branch .imported .doc-head { padding-bottom: 8px; }
+.branch .doc-title, .no-files { color: var(--ink-soft); font-size: 13px; }
+@media (max-width: 620px) {
+  .folder-tools { position: static; margin-top: 8px; flex-wrap: wrap; }
+  .branch, .branch .doc { margin-left: 0; }
 }
 
 /* ---------- 文档分组 ---------- */
@@ -955,14 +919,14 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   width: 200px;
   height: 3px;
   border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.08);
+  background: rgb(var(--ui-edge) / 0.08);
   overflow: hidden;
 }
 .doc-progress i {
   display: block;
   height: 100%;
   border-radius: var(--radius-pill);
-  background: #0d0d0d;
+  background: var(--ui-ink);
   transition: width 0.5s var(--ease);
 }
 
@@ -982,7 +946,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   transition: background 0.16s ease;
 }
 .section:hover {
-  background: rgba(0, 0, 0, 0.02);
+  background: rgb(var(--ui-edge) / 0.02);
 }
 .section-no {
   padding-top: 3px;
@@ -1002,7 +966,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   transition: color 0.16s ease;
 }
 .section:hover .section-title {
-  color: #000000;
+  color: light-dark(#000000, #e8e9ee);
 }
 .section-summary {
   margin: 7px 0 0;
@@ -1023,7 +987,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   color: var(--ink-dim);
 }
 .sep {
-  color: rgba(0, 0, 0, 0.2);
+  color: rgb(var(--ui-edge) / 0.2);
 }
 .dot {
   width: 7px;
@@ -1032,14 +996,14 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   flex: none;
 }
 .dot.todo {
-  background: #d4d4d8;
+  background: light-dark(#d4d4d8, #404550);
 }
 .dot.doing {
   background: var(--amber);
   box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12);
 }
 .dot.done {
-  background: #10a37f;
+  background: light-dark(#10a37f, #6dd7b5);
   box-shadow: 0 0 0 3px rgba(16, 163, 127, 0.14);
 }
 .section-actions {
@@ -1095,9 +1059,9 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   overflow-y: auto;
   padding: 26px;
   border-radius: 18px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid rgb(var(--ui-edge) / 0.08);
   background: var(--surface);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 20px 48px rgb(var(--ui-edge) / 0.14);
 }
 .dialog h3 {
   margin: 0 0 18px;
@@ -1135,8 +1099,8 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   width: 100%;
   padding: 11px 13px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #ffffff;
+  border: 1px solid rgb(var(--ui-edge) / 0.12);
+  background: var(--ui-surface);
   color: var(--ink);
   outline: none;
   transition: border-color 0.16s ease;
@@ -1158,7 +1122,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 }
 .dialog-error {
   margin: 0 0 12px;
-  color: #b4341a;
+  color: var(--ui-danger);
   font-size: 12.5px;
 }
 .dialog-foot {
@@ -1192,7 +1156,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   overflow-y: auto;
   font-size: 14px;
   line-height: 1.9;
-  color: #3f3f4b;
+  color: light-dark(#3f3f4b, #b8bfcc);
 }
 .practice-heading {
   margin: 1.5em 0 0.5em;
@@ -1213,9 +1177,9 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   width: 360px;
   padding: 28px 26px;
   border-radius: 18px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid rgb(var(--ui-edge) / 0.08);
   background: var(--surface);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 20px 48px rgb(var(--ui-edge) / 0.14);
   text-align: center;
 }
 .busy-card p {
@@ -1233,8 +1197,8 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   height: 24px;
   margin: 0 auto 16px;
   border-radius: 50%;
-  border: 2px solid rgba(0, 0, 0, 0.1);
-  border-top-color: #0d0d0d;
+  border: 2px solid rgb(var(--ui-edge) / 0.1);
+  border-top-color: var(--ui-ink);
   animation: spin 0.9s linear infinite;
 }
 @keyframes spin {
@@ -1250,7 +1214,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   display: block;
   height: 8px;
   border-radius: 4px;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.04), rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.04));
+  background: linear-gradient(90deg, rgb(var(--ui-edge) / 0.04), rgb(var(--ui-edge) / 0.1), rgb(var(--ui-edge) / 0.04));
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }

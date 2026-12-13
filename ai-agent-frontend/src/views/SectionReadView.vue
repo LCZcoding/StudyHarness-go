@@ -213,14 +213,14 @@ watch(
 <style scoped>
 /* 浅色令牌：与 ChatGPT / DeepSeek 网页版一致 */
 .page {
-  --bg: #fcfcfc;
-  --surface: #ffffff;
-  --ink: #0d0d0d;
-  --ink-soft: #565869;
-  --ink-dim: #8e8ea0;
-  --line: rgba(0, 0, 0, 0.08);
-  --brand: #0d0d0d;
-  --brand-lit: #4d6bfe;
+  --bg: var(--ui-bg);
+  --surface: var(--ui-surface);
+  --ink: var(--ui-ink);
+  --ink-soft: var(--ui-ink-soft);
+  --ink-dim: var(--ui-ink-dim);
+  --line: rgb(var(--ui-edge) / 0.08);
+  --brand: var(--ui-ink);
+  --brand-lit: var(--ui-accent);
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -246,31 +246,31 @@ watch(
   border-radius: var(--radius-pill);
   font-size: 13px;
   line-height: 1;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid rgb(var(--ui-edge) / 0.14);
   color: var(--ink);
-  background: #ffffff;
+  background: var(--ui-surface);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
 }
 .btn.primary {
-  background: #0d0d0d;
-  border-color: #0d0d0d;
-  color: #ffffff;
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-surface);
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: #2f2f2f;
+  background: var(--ui-ink-hover);
 }
 .btn.ghost {
-  border-color: rgba(0, 0, 0, 0.14);
+  border-color: rgb(var(--ui-edge) / 0.14);
   color: var(--ink-soft);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .btn.ghost:hover {
-  background: #f0f0f2;
+  background: var(--ui-hover);
   color: var(--ink);
 }
 .btn:disabled {
@@ -284,9 +284,9 @@ watch(
   margin: 20px auto 0;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fff7ed;
-  color: #b4341a;
+  border: 1px solid rgb(var(--ui-edge) / 0.1);
+  background: var(--ui-warning-bg);
+  color: var(--ui-danger);
   font-size: 13px;
 }
 .loading {
@@ -314,7 +314,7 @@ watch(
 }
 .sep {
   margin: 0 6px;
-  color: rgba(0, 0, 0, 0.18);
+  color: rgb(var(--ui-edge) / 0.18);
 }
 /* 原单栏正文及其整组 markdown 排版规则已删除：逐块渲染 + 高亮样式
    全部由 AnnotatableDoc 的 scoped 样式负责，页面这里不再重复定义（C10）。 */
@@ -324,7 +324,7 @@ watch(
   position: sticky;
   bottom: 0;
   border-top: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--ui-surface);
 }
 .action-inner {
   max-width: 1040px;
@@ -359,7 +359,7 @@ watch(
   text-align: right;
 }
 .pager-btn:hover:not(:disabled) {
-  background: #f0f0f2;
+  background: var(--ui-hover);
   border-color: transparent;
 }
 .pager-btn:disabled {
@@ -400,8 +400,8 @@ watch(
   width: 340px;
   padding: 26px;
   border-radius: 18px;
-  background: #ffffff;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
+  background: var(--ui-surface);
+  box-shadow: 0 20px 48px rgb(var(--ui-edge) / 0.14);
   text-align: center;
 }
 .busy-card p {
@@ -419,8 +419,8 @@ watch(
   height: 26px;
   margin: 0 auto 16px;
   border-radius: 50%;
-  border: 2px solid rgba(0, 0, 0, 0.1);
-  border-top-color: #0d0d0d;
+  border: 2px solid rgb(var(--ui-edge) / 0.1);
+  border-top-color: var(--ui-ink);
   animation: spin 0.9s linear infinite;
 }
 @keyframes spin {
@@ -447,7 +447,7 @@ watch(
   }
   /* 窄屏操作栏内容更密：保持实色底，避免正文透上来 */
   .action-bar {
-    background: #ffffff;
+    background: var(--ui-surface);
   }
   .pager {
     width: 100%;

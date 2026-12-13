@@ -32,7 +32,7 @@ function goBack(event, href, navigate) {
   padding: 0 10px;
   border-radius: 8px;
   font-size: 14px;
-  color: #50515b;
+  color: light-dark(#50515b, #b8bfcc);
 }
-.back-link:hover { background: #ededf0; color: #111; }
+.back-link:hover { background: light-dark(#ededf0, #262932); color: light-dark(#111, #e8e9ee); }
 </style>

@@ -45,7 +45,7 @@ check('request.js 的 baseURL / withCredentials 保持原样', () => {
 })
 
 check('导出三个薄封装 get / list / save（list 由 T025 追加）', () => {
-  assert.deepEqual(Object.keys(api).sort(), ['get', 'list', 'save'])
+  assert.deepEqual(Object.keys(api).sort(), ['createFolder', 'fileNote', 'folders', 'get', 'list', 'organize', 'remove', 'removeFolder', 'renameFolder', 'save'])
 })
 
 // --- #2 GET /notes/{messageId} ---

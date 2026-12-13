@@ -16,7 +16,7 @@ import { openBrowserModel } from './browserKey.js'
  * 这些都发生在「开流之前」，所以还能用 HTTP 状态码判断。
  *
  * V2 起多了 `asNote`：开着时后端改用笔记提示词，并在 delta 之后、done 之前
- * 补一帧 `event:note` / `data:{"noteId":527}` —— 这帧到了才说明笔记真的落库了。
+ * 补一帧 `event:note` / `data:{"noteId":527}` —— 这是对话消息 ID。收藏操作使用 done 帧中的 messageId。
  * 本模块只负责把帧原样抛给上层，不解读 note（那是 ChatRoom 的事）。
  */
 export async function streamChat({

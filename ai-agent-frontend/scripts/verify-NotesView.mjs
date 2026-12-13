@@ -54,7 +54,7 @@ const last = () => calls[calls.length - 1]
 console.log('T025 · api/notes.js 的 list()')
 
 check('导出 get / list / save 三个薄封装', () => {
-  assert.deepEqual(Object.keys(notesApi).sort(), ['get', 'list', 'save'])
+  assert.deepEqual(Object.keys(notesApi).sort(), ['createFolder', 'fileNote', 'folders', 'get', 'list', 'organize', 'remove', 'removeFolder', 'renameFolder', 'save'])
 })
 
 nextResponse = [
@@ -95,7 +95,7 @@ check('文案复用 noteCardOf，页面里没有第二套标题 / 摘要提取',
 })
 
 check('每条渲染五个字段：标题 / 摘要 / 字数 / 批注数 / 更新时间', () => {
-  assert.match(view.template, /class="row-title">\{\{ card\(n\)\.title \}\}/)
+  assert.match(view.template, /class="row-title">\{\{ n\.title \|\| card\(n\)\.title \}\}/)
   assert.match(view.template, /class="row-summary">\{\{ card\(n\)\.summary \}\}/)
   assert.match(view.template, /\{\{ card\(n\)\.chars\.toLocaleString\('zh-CN'\) \}\} 字/)
   assert.match(view.template, /\{\{ n\.annotationCount \}\} 条批注/)
@@ -109,8 +109,8 @@ check('点整行进详情页（note-detail，参数用 messageId）', () => {
   )
 })
 
-check('空态引导「在对话里打开生成笔记开关」，并给出去对话的入口', () => {
-  assert.match(view.template, /生成笔记」开关/)
+check('空态引导「阅读后保存到笔记库」，并给出去对话的入口', () => {
+  assert.match(view.template, /保存到笔记库」/)
   assert.match(view.template, /去对话/)
   assert.match(view.template, /:to="\{ name: 'guide' \}"/)
 })
@@ -141,9 +141,10 @@ check('样式尊重 reduced-motion', () => {
 // ---------- 3) 导航 ----------
 console.log('\nT025 · NavRail 第 3 项')
 
-check('顺序是 对话 → 资料库 → 笔记 → 待办 → 进度 → 设置 → 友链', () => {
+check('顺序是 对话 → 资料库 → 笔记 → 待办 → 进度 → 友链，设置单列', () => {
   const order = [...rail.script.matchAll(/to: '([^']+)'/g)].map((m) => m[1])
-  assert.deepEqual(order, ['/guide', '/materials', '/notes', '/todo', '/progress', '/settings', '/friends'])
+  assert.deepEqual(order, ['/guide', '/materials', '/notes', '/todo', '/progress', '/friends'])
+  assert.match(rail.template, /to="\/settings"/)
 })
 
 check('label 是「笔记」，图标与资料库的书本不同', () => {
@@ -271,7 +272,7 @@ try {
   const emptyHtml = await renderToString(emptyApp)
   check('空态文案与「去对话」入口都在', () => {
     assert.match(emptyHtml, /还没有笔记/)
-    assert.match(emptyHtml, /生成笔记」开关/)
+    assert.match(emptyHtml, /保存到笔记库」/)
     assert.match(emptyHtml, /href="\/guide"/)
   })
   check('空态下不渲染列表分隔线', () => {
