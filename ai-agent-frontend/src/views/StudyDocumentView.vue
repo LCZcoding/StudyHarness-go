@@ -4,15 +4,27 @@
       <div class="document-heading">
         <h1 :title="detail?.filename">{{ detail?.filename || '文档阅读' }}</h1>
       </div>
+      <button v-if="detail" type="button" class="control" :aria-expanded="!collapsed" aria-controls="reader-margin"
+        @click="collapsed = !collapsed">{{ collapsed ? '展开批注' : '收起批注' }}</button>
       <a v-if="detail" class="control" :href="studyOriginalUrl(detail.id)" download>下载原件</a>
     </header>
 
     <p v-if="detailError" class="notice" role="alert">{{ detailError }}</p>
     <p v-else-if="!detail" class="notice" role="status">正在加载文档…</p>
-    <main v-else class="reader-body">
+    <main v-else class="reader-body" :class="{ collapsed }">
       <section class="preview">
         <div class="preview-tools">
-          <span>{{ detail.format }} · 第 {{ page }} {{ unit }}</span>
+          <div class="zoom-tools">
+            <span>{{ detail.format }} · 第 {{ page }} {{ unit }}</span>
+            <button class="control" aria-label="缩小" :disabled="!hasPreview || mode === 50" @click="zoom(-1)">−</button>
+            <select v-model="mode" class="control" aria-label="缩放模式" title="100% 为阅读区宽度">
+              <option value="auto">自动适配</option>
+              <option value="width">适应宽度</option>
+              <option value="page">适应整页</option>
+              <option v-for="n in zoomSteps" :key="n" :value="n">{{ n }}%</option>
+            </select>
+            <button class="control" aria-label="放大" :disabled="!hasPreview || mode === 300" @click="zoom(1)">+</button>
+          </div>
           <nav class="pagination" aria-label="文档页码">
             <select aria-label="跳转到页码" :value="page" :disabled="asking" @change="go(Number($event.target.value))">
               <option v-for="n in detail.pageCount" :key="n" :value="n">
@@ -30,42 +42,44 @@
         </div>
         <p v-if="cacheNotice" class="selection-hint" role="status">{{ cacheNotice }}</p>
         <p v-if="selecting" class="selection-hint" role="status">在图像上拖动，框住要让 AI 阅读的区域。</p>
-        <div ref="previewBox" class="desk">
+        <div ref="previewBox" class="desk" @wheel="onPageWheel">
           <button type="button" class="control turn" aria-label="上一页" :disabled="page === 1 || asking" @click="go(page - 1)">‹</button>
-          <StudyPagePreview
-            v-if="hasPreview" ref="pagePreview" :key="detail.id + ':' + page"
-            :canvas="pageCanvas" :label="'第 ' + page + ' ' + unit + '预览'"
-            :selecting="selecting" :region="shownRegion" @region="pickRegion"
-            :text-boxes="pageText ? textBoxes : []" :page-text="pageText" :text-range="shownTextRange"
-            :text-selection-disabled="asking" @text-selection="setPreviewSelection"
-          >
-            <div
-              v-if="previewSelection" class="slide-ask" :class="{ 'slide-ask-open': inlineQuestion }"
-              :style="inlineQuestionPosition" @pointerdown.stop @keydown.esc.prevent.stop="closePreviewQuestion"
+          <div v-if="hasPreview" ref="viewport" class="page-scroll" @scroll="savePosition">
+            <StudyPagePreview
+              ref="pagePreview" :style="{ width: sheetWidth }" :key="detail.id + ':' + page"
+              :canvas="pageCanvas" :display-canvas="sharpCanvas" :label="'第 ' + page + ' ' + unit + '预览'"
+              :selecting="selecting" :region="shownRegion" @region="pickRegion"
+              :text-boxes="pageText ? textBoxes : []" :page-text="pageText" :text-range="shownTextRange"
+              :text-selection-disabled="asking" @text-selection="setPreviewSelection"
             >
-              <p v-if="previewSelection.quote.length > MAX_TEXT_QUOTE" class="slide-ask-limit" role="status">
-                最多引用 {{ MAX_TEXT_QUOTE }} 字，请缩小选区。
-              </p>
-              <button v-else-if="!inlineQuestion" type="button" class="control send slide-ask-trigger" @click="pickPreviewText">
-                问 AI
-              </button>
-              <form v-else class="inline-composer" @submit.prevent="submit">
-                <div class="section-head">
-                  <label for="slide-question">问 AI</label>
-                  <button type="button" class="text-action" :disabled="asking" @click="closePreviewQuestion">取消</button>
-                </div>
-                <blockquote class="citation">{{ previewSelection.quote }}</blockquote>
-                <textarea
-                  id="slide-question" ref="inlineQuestionBox" v-model="question" rows="2" maxlength="500" :disabled="asking"
-                  aria-label="就选中文字提问" placeholder="你想了解什么？"
-                ></textarea>
-                <p v-if="askError" class="error" role="alert">{{ askError }}</p>
-                <button type="submit" class="control send" :disabled="!question.trim() || asking">
-                  {{ asking ? '正在生成批注…' : '生成批注' }}
+              <div
+                v-if="previewSelection" class="slide-ask" :class="{ 'slide-ask-open': inlineQuestion }"
+                :style="inlineQuestionPosition" @pointerdown.stop @keydown.esc.prevent.stop="closePreviewQuestion"
+              >
+                <p v-if="previewSelection.quote.length > MAX_TEXT_QUOTE" class="slide-ask-limit" role="status">
+                  最多引用 {{ MAX_TEXT_QUOTE }} 字，请缩小选区。
+                </p>
+                <button v-else-if="!inlineQuestion" type="button" class="control send slide-ask-trigger" @click="pickPreviewText">
+                  问 AI
                 </button>
-              </form>
-            </div>
-          </StudyPagePreview>
+                <form v-else class="inline-composer" @submit.prevent="submit">
+                  <div class="section-head">
+                    <label for="slide-question">问 AI</label>
+                    <button type="button" class="text-action" :disabled="asking" @click="closePreviewQuestion">取消</button>
+                  </div>
+                  <blockquote class="citation">{{ previewSelection.quote }}</blockquote>
+                  <textarea
+                    id="slide-question" ref="inlineQuestionBox" v-model="question" rows="2" maxlength="500" :disabled="asking"
+                    aria-label="就选中文字提问" placeholder="你想了解什么？"
+                  ></textarea>
+                  <p v-if="askError" class="error" role="alert">{{ askError }}</p>
+                  <button type="submit" class="control send" :disabled="!question.trim() || asking">
+                    {{ asking ? '正在生成批注…' : '生成批注' }}
+                  </button>
+                </form>
+              </div>
+            </StudyPagePreview>
+          </div>
           <p v-else-if="previewError" class="notice" role="alert">{{ previewError }}</p>
           <div v-else-if="pdfDownload" class="notice pdf-download">
             <span>{{ pdfDownloadLabel }}</span>
@@ -81,7 +95,7 @@
         </div>
       </section>
 
-      <aside ref="margin" class="margin" aria-label="本页文字与批注">
+      <aside v-show="!collapsed" id="reader-margin" ref="margin" class="margin" aria-label="本页文字与批注">
         <section class="text-panel">
           <div class="section-head">
             <h2>本页文字</h2>
@@ -162,7 +176,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AnnotationCard from '../components/AnnotationCard.vue'
 import DocumentAnnotationAnswer from '../components/DocumentAnnotationAnswer.vue'
@@ -175,6 +189,7 @@ import { computeAskPosition } from '../utils/annotationAskPosition.js'
 import { provideExpandedIds } from '../utils/annotationExpand.js'
 import { buildAnnotationTree, depthOf } from '../utils/annotationResolve.js'
 import { loadCachedDocument, saveCachedDocument, watchDocumentEvents } from '../utils/documentCache.js'
+import { useReaderPosition, zoomSteps } from '../utils/useReaderPosition.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -182,13 +197,11 @@ const id = computed(() => route.params.documentId)
 const detail = ref(null)
 const detailError = ref('')
 const unit = computed(() => detail.value?.format === 'PDF' ? '页' : '张')
-const page = computed(() => {
-  const n = Number(route.query.page)
-  return Number.isInteger(n) && n >= 1 && n <= detail.value?.pageCount ? n : 1
-})
+const collapsed = ref(false)
+const { page, viewport, mode, sheetWidth, zoom, baseCanvas: pageCanvas, sharpCanvas, showPage, savePosition } =
+  useReaderPosition(detail, currentUserId, route, collapsed)
 
 const cacheNotice = ref('')
-const pageCanvas = shallowRef(null)
 const pagePreview = ref(null)
 const hasPreview = computed(() => Boolean(pageCanvas.value))
 const previewError = ref('')
@@ -229,6 +242,10 @@ let annotationRequest = 0
 let pdfReader = null
 const PREVIEW_NOTICE_DELAY_MS = 120
 const MAX_TEXT_QUOTE = 300
+let wheelBackTarget = null
+let lastWheelTime = -Infinity
+let wheelDistance = 0
+let turnedDirection = 0
 
 async function openPreview(document, userId, signal) {
   const [renderer, cached] = await Promise.all([import('../utils/pdfPreview.js'), loadCachedDocument(userId, document.id)])
@@ -354,6 +371,8 @@ watch([() => detail.value?.id, page], ([documentId, number], _, onCleanup) => {
   question.value = ''
   clearChoice()
   if (!documentId) return
+  const startAtBottom = wheelBackTarget === number
+  wheelBackTarget = null
   const startPreviewNotice = () => {
     const started = Date.now()
     noticeTimer = setTimeout(() => { previewLoading.value = true }, PREVIEW_NOTICE_DELAY_MS)
@@ -383,7 +402,8 @@ watch([() => detail.value?.id, page], ([documentId, number], _, onCleanup) => {
     if (signal.aborted) return
     const canvas = await reader.show(number)
     if (signal.aborted) return
-    pageCanvas.value = canvas
+    await showPage(reader, number, canvas, signal, startAtBottom)
+    if (signal.aborted) return
     finishPreview()
     void reader.warmNext(number)
     try {
@@ -442,6 +462,45 @@ async function loadAnnotations() {
 
 function go(number) {
   router.replace({ query: { ...route.query, page: String(number) } })
+}
+
+function onPageWheel(event) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.buttons ||
+      Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.target.closest('.slide-ask')) return
+  const direction = Math.sign(event.deltaY)
+  const now = performance.now()
+  // 触控板的惯性事件可能延续到新一页，同一方向的一次手势只翻一页。
+  if (now - lastWheelTime > 180 || direction !== Math.sign(wheelDistance)) {
+    wheelDistance = 0
+    turnedDirection = 0
+  }
+  lastWheelTime = now
+  if (turnedDirection === direction) {
+    event.preventDefault()
+    return
+  }
+  const box = viewport.value
+  if (!box) return
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.clientHeight : 1
+  const delta = event.deltaY * unit
+  const remaining = direction > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop
+  if (remaining > 1) {
+    wheelDistance = 0
+    if (!box.contains(event.target)) {
+      event.preventDefault()
+      box.scrollTop += delta
+    }
+    return
+  }
+  const target = page.value + direction
+  if (target < 1 || target > detail.value.pageCount || asking.value || selecting.value ||
+      choice.value || margin.value?.querySelector('.edit-box')) return
+  event.preventDefault()
+  wheelDistance += delta
+  if (Math.abs(wheelDistance) < 32) return
+  turnedDirection = direction
+  wheelBackTarget = direction < 0 ? target : null
+  go(target)
 }
 
 function selectionContext(text, offset, quote) {
@@ -529,7 +588,10 @@ function cancelFollowUp() {
 }
 
 function choose(selection, besidePreview = false) {
-  if (!besidePreview) closePreviewQuestion()
+  if (!besidePreview) {
+    collapsed.value = false
+    closePreviewQuestion()
+  }
   if (choice.value?.parentId) cancelFollowUp()
   choice.value = selection
   selecting.value = false
@@ -605,10 +667,11 @@ function locate(note) {
   selecting.value = false
   activeAnnotation.value = note
   nextTick(() => {
+    const region = previewBox.value?.querySelector('.region')
     const anchor = Number.isInteger(textOffsetOf(note))
       ? previewBox.value?.querySelector('.slide-text-highlight') || textBox.value?.querySelector('mark') || textBox.value
-      : previewBox.value
-    anchor?.scrollIntoView({ block: 'nearest' })
+      : region || previewBox.value
+    anchor?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
 }
 
@@ -637,6 +700,7 @@ async function submit() {
     }
     annotations.value = [...annotations.value.filter(row => row.id !== note.id), note]
     if ((showAnswer || parentId) && page.value === number) {
+      collapsed.value = false
       nextTick(() => margin.value?.querySelector(`[data-annotation-id="${note.id}"]`)?.scrollIntoView({ block: 'nearest' }))
     }
     loadAnnotations()
@@ -702,6 +766,11 @@ h1 {
   grid-template-columns: minmax(0, 1fr) clamp(360px, 30%, 620px);
   flex: 1;
 }
+.reader-body.collapsed { grid-template-columns: minmax(0, 1fr); }
+.zoom-tools { display: flex; align-items: center; gap: 4px; }
+.zoom-tools span { margin-right: 8px; }
+.zoom-tools button { font-size: 18px; padding: 2px 9px; }
+.zoom-tools select { padding-inline: 6px; }
 .preview, .margin { min-width: 0; overflow: auto; }
 .preview {
   container-type: inline-size;
@@ -719,11 +788,18 @@ h1 {
   font-size: 13px;
 }
 .controls { justify-self: end; }
-@container (max-width: 600px) {
-  .preview-tools { grid-template-columns: 1fr auto; }
+@container (max-width: 880px) {
+  .zoom-tools span { display: none; }
+}
+@container (max-width: 640px) {
+  .preview-tools { grid-template-columns: auto 1fr; }
   .pagination { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
   .controls { flex-wrap: wrap; justify-content: end; }
   .turn { width: 28px; }
+}
+@container (max-width: 400px) {
+  .preview-tools { grid-template-columns: 1fr; justify-items: center; }
+  .controls { justify-self: center; }
 }
 .outline { color: var(--accent); border-color: light-dark(#cbb68f, #efbd73); }
 .desk {
@@ -736,6 +812,13 @@ h1 {
   align-content: start;
   gap: 6px;
   padding: 4px 6px 8px;
+}
+.page-scroll {
+  min-width: 0;
+  max-height: var(--preview-max-height);
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  overflow-anchor: none;
 }
 .desk > .turn { align-self: center; }
 .desk > .turn:last-child { grid-column: 3; }
