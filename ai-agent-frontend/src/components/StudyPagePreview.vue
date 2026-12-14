@@ -27,6 +27,7 @@ import StudyPageTextLayer from './StudyPageTextLayer.vue'
 const props = defineProps({
   src: { type: String, default: '' },
   canvas: { type: Object, default: null },
+  displayCanvas: { type: Object, default: null },
   label: { type: String, required: true },
   selecting: Boolean,
   region: { type: Object, default: null },
@@ -55,7 +56,7 @@ watchPostEffect(() => {
   if (canvasHost.value && props.canvas) {
     const { width, height } = props.canvas
     pageRatio.value = width / height
-    canvasHost.value.replaceChildren(props.canvas)
+    canvasHost.value.replaceChildren(props.displayCanvas || props.canvas)
   }
 })
 

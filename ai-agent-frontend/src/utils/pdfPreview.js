@@ -26,11 +26,16 @@ export function openPdf(source, signal, onProgress) {
   return task.promise
 }
 
-async function renderPdfPage(pdf, number, signal) {
+async function renderPdfPage(pdf, number, signal, targetWidth = 0) {
   const page = await pdf.getPage(number)
   signal.throwIfAborted()
   const size = page.getViewport({ scale: 1 })
-  const viewport = page.getViewport({ scale: Math.min(3, MAX_SIDE / Math.max(size.width, size.height)) })
+  const longest = Math.max(size.width, size.height)
+  // 仅当前页按屏幕密度重绘，限制大屏、高倍缩放时的画布内存。
+  const scale = targetWidth
+    ? Math.min(targetWidth / size.width, 8192 / longest, Math.sqrt(12_000_000 / (size.width * size.height)))
+    : Math.min(3, MAX_SIDE / longest)
+  const viewport = page.getViewport({ scale })
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(viewport.width))
   canvas.height = Math.max(1, Math.round(viewport.height))
@@ -109,6 +114,9 @@ export function createPdfPageReader(pdf, signal) {
   }, { once: true })
 
   return {
+    renderAtWidth(number, width, renderSignal) {
+      return renderPdfPage(pdf, number, renderSignal, width)
+    },
     show(number) {
       signal.throwIfAborted()
       activePage = number
