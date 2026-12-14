@@ -8,15 +8,16 @@ const markdown = '# 公式复习\n\n内联 $E=mc^2$，也可用 \\(x^2\\)。\n\n
   '$$\n\\frac{1}{2}\n$$\n\n\\[\n\\sum_{n=1}^{3} n\n\\]\n\n`$literal$`'
 const friendURL = 'https://www.bitfoundrynest.xyz/notes'
 
-function samplePDF() {
+function samplePDF(twoPages = false) {
   const content = 'BT /F1 20 Tf 30 720 Td (Study materials) Tj ET\n'
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    twoPages ? '<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>' : '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     `<< /Length ${content.length} >>\nstream\n${content}endstream`
   ]
+  if (twoPages) objects.push(objects[2].replace('595 842', '1280 800'))
   let body = '%PDF-1.4\n'
   const offsets = ['0000000000 65535 f \n']
   for (const [index, object] of objects.entries()) {
@@ -95,6 +96,60 @@ async function stubSite(page) {
   })
   return state
 }
+
+test('原页两侧翻页、页码跳转与多层批注编辑', async ({ page }) => {
+  await stubSite(page)
+  await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, pageCount: 2 } }))
+  await page.route('**/preview-pdf', route => route.fulfill({ body: samplePDF(true), contentType: 'application/pdf' }))
+  const note = { blockKey: 'p-1-v-0-0-500-500', quote: '说明', question: '问题', answer: '说明' }
+  await page.route('**/annotations?**', route => route.fulfill({ json: [
+    { ...note, id: 1 }, { ...note, id: 2, parentId: 1 }, { ...note, id: 3, parentId: 2 }
+  ] }))
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '开始学习' }).click()
+  const prev = page.getByRole('button', { name: '上一页' })
+  const next = page.getByRole('button', { name: '下一页' })
+  const picker = page.getByLabel('跳转到页码')
+  const sheet = page.locator('.sheet canvas')
+  async function checkLayout() {
+    await expect(sheet).toBeVisible()
+    const [left, right, top, paper] = await Promise.all([prev, next, picker, sheet].map(el => el.boundingBox()))
+    expect(left.x + left.width).toBeLessThanOrEqual(paper.x)
+    expect(right.x).toBeGreaterThanOrEqual(paper.x + paper.width)
+    expect(top.y + top.height).toBeLessThanOrEqual(paper.y)
+    expect(Math.abs(top.x + top.width / 2 - paper.x - paper.width / 2)).toBeLessThan(1)
+    for (const arrow of [left, right]) {
+      expect(Math.abs(arrow.y + arrow.height / 2 - paper.y - paper.height / 2)).toBeLessThan(1)
+    }
+  }
+  await checkLayout()
+  await expect(prev).toBeDisabled()
+  await next.click()
+  await expect(next).toBeDisabled()
+  await checkLayout()
+  await prev.click()
+  await expect(picker).toHaveValue('1')
+  await picker.selectOption('2')
+  await expect(next).toBeDisabled()
+  await picker.selectOption('1')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await checkLayout()
+  const root = page.locator('[data-annotation-id="1"]')
+  await root.getByText('编辑', { exact: true }).click()
+  const editor = root.locator('textarea')
+  const initial = await editor.boundingBox()
+  expect(initial.height).toBeGreaterThan(180)
+  await editor.fill('说明\n'.repeat(60))
+  expect((await editor.boundingBox()).height).toBeGreaterThan(initial.height)
+  await root.getByText('取消').click()
+  await root.getByText(/展开/).click()
+  await page.getByText(/展开 1 条追问/).click()
+  const grandchild = page.locator('[data-annotation-id="3"]')
+  await expect(grandchild).toBeVisible()
+  expect(await grandchild.evaluate(el => getComputedStyle(el, '::before').borderLeftStyle)).toBe('solid')
+  await root.getByText('收起追问').click()
+  await expect(grandchild).toHaveCount(0)
+})
 
 test('课件预览服务返回 503 时提示检查转换器', async ({ page }) => {
   await stubSite(page)
@@ -176,6 +231,30 @@ test('中文标题的选区覆盖笔画底部，缩放后仍可从底部划词',
     await expect(page.locator('.inline-composer .citation')).toHaveText('降维算法')
     await page.locator('.inline-composer').getByText('取消').click()
   }
+})
+
+test('右栏仅在选定整页或完成框选后显示提问表单', async ({ page }) => {
+  await stubSite(page)
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '开始学习' }).click()
+  const sheet = page.locator('.sheet canvas')
+  await expect(sheet).toBeVisible()
+  const form = page.locator('.margin .composer')
+  await expect(form).toHaveCount(0)
+  await page.getByRole('button', { name: '整页问 AI' }).click()
+  await expect(form).toContainText('整页图像')
+  await form.getByText('清除引用').click()
+  await expect(form).toHaveCount(0)
+  await page.getByRole('button', { name: '框选问 AI' }).click()
+  await expect(form).toHaveCount(0)
+  const { x, y } = await sheet.boundingBox()
+  await page.mouse.move(x + 30, y + 30)
+  await page.mouse.down()
+  await page.mouse.move(x + 160, y + 120)
+  await page.mouse.up()
+  await expect(form).toContainText('框选图像')
+  await form.getByRole('textbox').fill('解释这个区域')
+  await expect(form.getByText('生成批注')).toBeEnabled()
 })
 
 test('原页划词请求带上同页文字和准确偏移', async ({ page }) => {

@@ -4,16 +4,7 @@
       <div class="document-heading">
         <h1 :title="detail?.filename">{{ detail?.filename || '文档阅读' }}</h1>
       </div>
-      <nav v-if="detail" class="pagination" aria-label="文档页码">
-        <button type="button" class="control" aria-label="上一页" :disabled="page === 1 || asking" @click="go(page - 1)">‹</button>
-        <select aria-label="跳转到页码" :value="page" :disabled="asking" @change="go(Number($event.target.value))">
-          <option v-for="n in detail.pageCount" :key="n" :value="n">
-            第 {{ n }} / {{ detail.pageCount }} {{ unit }}{{ counts.get(n) ? ' · ' + counts.get(n) + ' 条批注' : '' }}
-          </option>
-        </select>
-        <button type="button" class="control" aria-label="下一页" :disabled="page === detail.pageCount || asking" @click="go(page + 1)">›</button>
-        <a class="control" :href="studyOriginalUrl(detail.id)" download>下载原件</a>
-      </nav>
+      <a v-if="detail" class="control" :href="studyOriginalUrl(detail.id)" download>下载原件</a>
     </header>
 
     <p v-if="detailError" class="notice" role="alert">{{ detailError }}</p>
@@ -22,6 +13,13 @@
       <section class="preview">
         <div class="preview-tools">
           <span>{{ detail.format }} · 第 {{ page }} {{ unit }}</span>
+          <nav class="pagination" aria-label="文档页码">
+            <select aria-label="跳转到页码" :value="page" :disabled="asking" @change="go(Number($event.target.value))">
+              <option v-for="n in detail.pageCount" :key="n" :value="n">
+                第 {{ n }} / {{ detail.pageCount }} {{ unit }}{{ counts.get(n) ? ' · ' + counts.get(n) + ' 条批注' : '' }}
+              </option>
+            </select>
+          </nav>
           <div class="controls">
             <button type="button" class="control" :disabled="!hasPreview || asking" @click="pickWholePage">整页问 AI</button>
             <button
@@ -33,6 +31,7 @@
         <p v-if="cacheNotice" class="selection-hint" role="status">{{ cacheNotice }}</p>
         <p v-if="selecting" class="selection-hint" role="status">在图像上拖动，框住要让 AI 阅读的区域。</p>
         <div ref="previewBox" class="desk">
+          <button type="button" class="control turn" aria-label="上一页" :disabled="page === 1 || asking" @click="go(page - 1)">‹</button>
           <StudyPagePreview
             v-if="hasPreview" ref="pagePreview" :key="detail.id + ':' + page"
             :canvas="pageCanvas" :label="'第 ' + page + ' ' + unit + '预览'"
@@ -78,6 +77,7 @@
             <progress aria-label="正在准备页面预览"></progress>
             <span>已等待 {{ previewSeconds }} 秒</span>
           </div>
+          <button type="button" class="control turn" aria-label="下一页" :disabled="page === detail.pageCount || asking" @click="go(page + 1)">›</button>
         </div>
       </section>
 
@@ -100,20 +100,21 @@
               @pointerup="readSelection" @keyup="readSelection"
             ><template v-for="(segment, i) in textSegments" :key="i"><mark v-if="segment.hit">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template></div>
           </template>
+          <p v-if="!choice && askError" class="error" role="alert">{{ askError }}</p>
         </section>
 
-        <form v-if="!inlineQuestion && !choice?.parentId" class="composer" @submit.prevent="submit">
+        <form v-if="choice && !inlineQuestion && !choice.parentId" class="composer" @submit.prevent="submit">
           <div class="section-head">
             <label for="document-question">问 AI</label>
-            <button v-if="choice" type="button" class="text-action" :disabled="asking" @click="clearChoice">清除引用</button>
+            <button type="button" class="text-action" :disabled="asking" @click="clearChoice">清除引用</button>
           </div>
-          <blockquote v-if="choice" class="citation">{{ choice.quote }}</blockquote>
+          <blockquote class="citation">{{ choice.quote }}</blockquote>
           <textarea
             id="document-question" ref="questionBox" v-model="question" rows="3" maxlength="500" :disabled="asking"
-            :placeholder="choice ? '你想了解什么？' : '先选中文字、整页或框选区域'"
+            placeholder="你想了解什么？"
           ></textarea>
           <p v-if="askError" class="error" role="alert">{{ askError }}</p>
-          <button type="submit" class="control send" :disabled="!choice || !question.trim() || asking">
+          <button type="submit" class="control send" :disabled="!question.trim() || asking">
             {{ asking ? '正在生成批注…' : '生成批注' }}
           </button>
         </form>
@@ -692,7 +693,7 @@ h1 {
   color: var(--ink);
   font-size: 13px;
 }
-.pagination button { font-size: 20px; line-height: 1; }
+.turn { flex: none; padding: 0; width: 32px; min-height: 44px; font-size: 24px; line-height: 1; }
 .control:hover:enabled, .control[aria-pressed="true"] { background: light-dark(#eee6d6, #373028); }
 .control:disabled, .text-action:disabled { cursor: default; opacity: .5; }
 .reader-body {
@@ -703,19 +704,26 @@ h1 {
 }
 .preview, .margin { min-width: 0; overflow: auto; }
 .preview {
+  container-type: inline-size;
   --preview-gutter: clamp(8px, 1vw, 16px);
   display: flex;
   flex-direction: column;
 }
 .preview-tools {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 8px;
   padding: 6px var(--preview-gutter);
   color: var(--muted);
   font-size: 13px;
+}
+.controls { justify-self: end; }
+@container (max-width: 600px) {
+  .preview-tools { grid-template-columns: 1fr auto; }
+  .pagination { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
+  .controls { flex-wrap: wrap; justify-content: end; }
+  .turn { width: 28px; }
 }
 .outline { color: var(--accent); border-color: light-dark(#cbb68f, #efbd73); }
 .desk {
@@ -723,8 +731,14 @@ h1 {
   flex: 1;
   min-height: 0;
   container-type: size;
-  padding: 4px var(--preview-gutter) 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 6px;
+  padding: 4px 6px 8px;
 }
+.desk > .turn { align-self: center; }
+.desk > .turn:last-child { grid-column: 3; }
 .slide-ask {
   --ask-width: 5rem;
   position: absolute;
@@ -805,7 +819,74 @@ h1 {
 .send:hover:enabled { background: light-dark(#5e3e13, #f3ce91); }
 .count { color: var(--muted); font-size: 12px; }
 .saved-card { margin-top: 11px; }
-.locate { display: block; margin: 0 0 4px auto; }
+.saved-card :deep(.question) { font-size: 14px; }
+.saved-card :deep(.answer), .saved-card :deep(.edit-box textarea) { font-size: 15px; }
+.saved-card :deep(.edit-box textarea) {
+  field-sizing: content;
+  min-height: 9lh;
+  max-height: max(12lh, 55dvh);
+  overflow-y: auto;
+}
+.locate, .saved-card :deep(.link-btn), .saved-card :deep(.edit-actions .primary) {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.saved-card :deep(.link-btn) {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.saved-card :deep(.edit-actions .link-btn) { color: var(--muted); background: var(--surface-soft); }
+.saved-card :deep(.link-btn.danger) {
+  color: light-dark(#a13027, #ffaaa2);
+  background: light-dark(#fff3f1, #412622);
+  border-color: light-dark(#edbcb6, #98554e);
+}
+.locate {
+  display: block;
+  margin: 0 0 6px auto;
+  color: var(--accent);
+  background: light-dark(#fcf2de, #373028);
+  border: 1px solid light-dark(#cbb68f, #b99258);
+  text-decoration: none;
+}
+.locate:hover, .locate[aria-pressed="true"], .saved-card :deep(.link-btn:hover:enabled) {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 30px rgb(128 100 60 / 9%);
+}
+
+/* 子卡与其追问容器是兄弟节点，竖线要跨过展开的子树，止于最后一张子卡。 */
+.saved-card { --branch: light-dark(#cbb68f, #a68a60); }
+.saved-card :deep(.annotation-children) {
+  position: relative;
+  padding-left: 18px;
+  display: flow-root;
+}
+.saved-card :deep(.annotation-children > .annotation-card) { position: relative; }
+.saved-card :deep(.annotation-children > .annotation-card::before) {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  height: 32px;
+  width: 10px;
+  border-left: 2px solid var(--branch);
+  border-bottom: 2px solid var(--branch);
+  border-bottom-left-radius: 6px;
+}
+.saved-card :deep(.annotation-children > .annotation-card:has(~ .annotation-card)::after),
+.saved-card :deep(.annotation-children > .annotation-children:has(~ .annotation-card)::after) {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: 0;
+  bottom: -11px;
+  border-left: 2px solid var(--branch);
+}
+.saved-card :deep(.annotation-children > .annotation-children:has(~ .annotation-card)::after) { left: -10px; }
 @media (max-width: 900px) {
   .reader-body { display: block; overflow: auto; }
   .preview, .margin { overflow: visible; }
@@ -818,6 +899,6 @@ h1 {
 }
 @media (max-width: 540px) {
   .document-heading { flex-basis: 100%; }
-  .pagination { margin-left: auto; }
+  .reader-head > a { margin-left: auto; }
 }
 </style>
