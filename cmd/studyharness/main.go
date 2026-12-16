@@ -46,10 +46,11 @@ func run() error {
 	database.SetConnMaxIdleTime(dbConnMaxIdleTime)
 
 	app := &platform.App{
-		DB:                 database,
-		AI:                 &cfg.AI,
-		HistoryChars:       cfg.HistoryChars,
-		VectorEnabled:      cfg.VectorEnabled,
+		DB:            database,
+		AI:            &cfg.AI,
+		HistoryChars:  cfg.HistoryChars,
+		VectorEnabled: cfg.VectorEnabled,
+		SMTPUser:      cfg.SMTPUser, SMTPPassword: cfg.SMTPPassword,
 		TavilyKey:          cfg.TavilyKey,
 		PDFFont:            cfg.PDFFont,
 		OfficeCommand:      cfg.OfficeCommand,

@@ -6,7 +6,7 @@
       <div class="h-left">
         <div class="avatar"><BrandMark /></div>
         <div class="title-box">
-          <h1>{{ title }}</h1>
+          <h1><template v-if="theme === 'guide'">StudyHarness · </template>{{ title }}</h1>
           <p class="status">
             <i :class="['dot', { on: streaming }]"></i>
             {{ streaming ? streamingText : idleText }}
@@ -37,7 +37,7 @@
       </div>
 
       <template v-else>
-        <div v-for="(m, index) in messages" :key="m.id" :class="['msg-row', m.role]">
+        <div v-for="(m, index) in messages" :data-message="m.id" :key="m.id" :class="['msg-row', m.role]">
           <div v-if="m.role === 'ai'" class="avatar sm"><BrandMark /></div>
           <div class="col">
             <span class="name">{{ m.role === 'user' ? userName : aiName }} · {{ m.time }}</span>
@@ -153,6 +153,9 @@
 </template>
 
 <script setup>
+import { inject } from 'vue'
+import { routeLocationKey } from 'vue-router'
+const searchRoute = inject(routeLocationKey, null)
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { streamChat } from '../api/chatStream.js'
 import { renderMarkdown } from '../utils/markdown.js'
@@ -470,12 +473,24 @@ watch(
   { immediate: true }
 )
 
+let lastRevealed
+function revealMessage() {
+  const id=Number(searchRoute?.query.message)
+  const row=id && listEl.value?.querySelector('[data-message="'+id+'"]')
+  if(!row || row===lastRevealed) return false
+  lastRevealed=row
+  row.scrollIntoView({block:'center'})
+  row.animate([{background:'var(--ui-selected)'},{background:'transparent'}],{duration:1800})
+  return true
+}
+watch([()=>searchRoute?.query.message,listEl],revealMessage,{flush:'post'})
 // 内容变化时自动滚动到底部
 watch(
   () => messages.value.map((m) => `${m.content}·${(m.tools || []).length}·${(m.sources || []).length}`).join(''),
   async () => {
     await nextTick()
     const el = listEl.value
+    if (!streaming.value && revealMessage()) return
     if (el) el.scrollTop = el.scrollHeight
   }
 )

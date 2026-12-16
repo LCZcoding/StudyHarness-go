@@ -17,20 +17,21 @@ import (
 )
 
 type App struct {
-	DB                 *sql.DB
-	AI                 *Client
-	DeepSeekKeys       *DeepSeekKeys
-	HistoryChars       int
-	VectorEnabled      bool
-	TavilyKey          string
-	PDFFont            string
-	OfficeCommand      string
-	SecureCookies      bool
-	HTTPSProxyIP       netip.Addr
-	RegistrationClosed bool
-	AnalyticsAdmin     string
-	FriendName         string
-	FriendURL          string
+	DB                     *sql.DB
+	AI                     *Client
+	DeepSeekKeys           *DeepSeekKeys
+	HistoryChars           int
+	VectorEnabled          bool
+	SMTPUser, SMTPPassword string
+	TavilyKey              string
+	PDFFont                string
+	OfficeCommand          string
+	SecureCookies          bool
+	HTTPSProxyIP           netip.Addr
+	RegistrationClosed     bool
+	AnalyticsAdmin         string
+	FriendName             string
+	FriendURL              string
 
 	sessionMu sync.Mutex
 	sessions  map[string]*session

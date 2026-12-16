@@ -5,11 +5,11 @@
     @pointercancel="cancel" @lostpointercapture="cancel"
   >
     <rect
-      v-for="box in boxes" :key="box.start" class="slide-text-hit"
+      v-for="box in boxes" :key="box.start" class="slide-text-hit" :data-hover-notes="hits.get(box.start)?.join(',')" :class="{ annotated: hits.has(box.start) }"
       :data-text-offset="box.start" :x="box.x" :y="box.y" :width="box.width" :height="box.height"
     />
     <rect
-      v-for="box in highlightedBoxes" :key="box.start" class="slide-text-highlight"
+      v-for="box in highlightedBoxes" :key="'m'+box.start" :data-notes="hits.get(box.start)?.join(',')" class="slide-text-highlight"
       :x="box.x" :y="box.y" :width="box.width" :height="box.height"
     />
   </svg>
@@ -21,18 +21,31 @@ import { computed, shallowRef, watch } from 'vue'
 const props = defineProps({
   boxes: { type: Array, required: true },
   text: { type: String, required: true },
+  ranges: {type:Array, default:()=>[]},
   range: { type: Object, default: null },
   disabled: Boolean
 })
-const emit = defineEmits(['selection'])
+const emit = defineEmits(['selection','pick'])
 const gesture = shallowRef(null)
 const indexedBoxes = computed(() => new Map(props.boxes.map(box => [box.start, box])))
 const visibleRange = computed(() => gesture.value?.last
   ? makeRange(gesture.value.first, gesture.value.last)
   : props.range)
+const hits = computed(() => {
+  const map = new Map()
+  for (const r of props.ranges) {
+    for (const box of props.boxes) {
+      if (box.start >= r.end) break
+      if (box.end <= r.offset) continue
+      if (!map.has(box.start)) map.set(box.start, [])
+      map.get(box.start).push(r.id)
+    }
+  }
+  return map
+})
 const highlightedBoxes = computed(() => {
   const range = visibleRange.value
-  return range ? props.boxes.filter(box => box.start < range.end && box.end > range.offset) : []
+  return props.boxes.filter(box => hits.value.has(box.start) || (range && box.start < range.end && box.end > range.offset))
 })
 
 watch(() => props.disabled, disabled => {
@@ -89,6 +102,7 @@ function finish(event) {
   if (drag?.pointerId !== event.pointerId) return
   gesture.value = null
   if (drag.last) emit('selection', makeRange(drag.first, drag.last))
+  else if (hits.value.has(drag.first.start)) emit('pick', hits.value.get(drag.first.start))
 }
 
 function cancel(event) {
@@ -110,6 +124,7 @@ function cancel(event) {
   cursor: text;
   touch-action: none;
 }
+.slide-text-hit.annotated {cursor:pointer}
 .slide-text-highlight {
   fill: #efb84a70;
   pointer-events: none;

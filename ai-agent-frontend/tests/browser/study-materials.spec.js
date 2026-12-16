@@ -373,7 +373,7 @@ test('右栏仅在选定整页或完成框选后显示提问表单', async ({ pa
   await page.mouse.up()
   await expect(form).toContainText('框选图像')
   await form.getByRole('textbox').fill('解释这个区域')
-  await expect(form.getByText('生成批注')).toBeEnabled()
+  await expect(form.getByText('发送')).toBeEnabled()
 })
 
 test('原页划词请求带上同页文字和准确偏移', async ({ page }) => {
@@ -393,7 +393,7 @@ test('原页划词请求带上同页文字和准确偏移', async ({ page }) => 
   await page.getByText('引用所选文字 →').click()
   await page.locator('#document-question').fill('什么意思？')
   const request = page.waitForRequest('**/annotations/ask')
-  await page.getByRole('button', { name: '生成批注' }).click()
+  await page.locator('#document-question').press('Enter')
   expect((await request).postDataJSON()).toMatchObject({
     blockKey: 'p-1-t-6', quote: 'materials', pageContext: { start: 0, text: expect.stringContaining('Study materials') }
   })
@@ -732,4 +732,51 @@ test('课件菜单改名保留扩展名，刷新后显示新名称', async ({ pa
   await page.reload()
   await expect(page.getByText('主成分分析.pptx')).toBeVisible()
   await expect(page).toHaveURL(/materials$/)
+})
+
+test('全局搜索跳到课件，显示多行公式、持久高亮与批注连线', async ({page})=>{
+  await stubSite(page)
+  const answer = '均方误差最小化，有\n$$\n(\\hat w,\\hat b)\n=\n\\arg\\min_{(w,b)}\n\\sum_{i=1}^{m}(f(x_i)-y_i)^2\n$$'
+  const notes = [{id:7,blockKey:'p-1-t-6',quote:'materials',question:'误差',answer},
+    {id:8,blockKey:'p-1-t-0',quote:'Study',question:'定义',answer:'学习'}]
+  await page.route('**/annotations?**',r=>r.fulfill({json:notes}))
+  await page.route('**/search/index',r=>r.fulfill({json:{done:true}}))
+  await page.route('**/search?**',r=>r.fulfill({json:[{kind:'document',page:1,item:'7',target:pdfID,title:'误差',body:'测试'}]}))
+  await page.goto('/materials')
+  await page.getByRole('button',{name:'全局搜索'}).click()
+  await page.getByLabel('关键词').fill('误差')
+  await page.locator('dialog .result mark').click()
+  await expect(page.locator('.linked-card')).toHaveAttribute('data-annotation-id','7')
+  await expect(page.locator('.document-answer .math-block math')).toHaveCount(1)
+  await expect(page.locator('.page-text mark')).toHaveCount(2)
+  await expect(page.locator('.annotation-links path.active')).toHaveCount(1)
+  await page.locator('.page-text mark').first().click()
+  await expect(page.locator('.linked-card')).toHaveAttribute('data-annotation-id','8')
+  await page.locator('.slide-text-hit.annotated').last().click()
+  await expect(page.locator('.linked-card')).toHaveAttribute('data-annotation-id','7')
+})
+
+test('账户设置提交、邮箱注册及重置密码',async({page})=>{
+  await stubSite(page)
+  await page.route('**/auth/options',r=>r.fulfill({json:{emailEnabled:true}}))
+  await page.route('**/auth/account',r=>r.fulfill({json:{emailEnabled:true,email:'a@example.com'}}))
+  await page.goto('/settings')
+  await page.getByLabel('新用户名').fill('reader')
+  await page.locator('input[name=password]').fill('testing123')
+  const change=page.waitForRequest(r=>r.method()==='PUT' && r.url().endsWith('/auth/account'))
+  await page.getByRole('button',{name:'保存更改'}).click()
+  expect((await change).postDataJSON()).toMatchObject({username:'reader',purpose:'username'})
+  await page.route('**/auth/session',r=>r.fulfill({status:401}))
+  await page.goto('/login')
+  await page.getByText('去注册',{exact:true}).click()
+  await expect(page.locator('input[name=email]')).toBeVisible()
+  await page.getByText('去登录',{exact:true}).click()
+  await page.getByText('忘记密码？').click()
+  await page.locator('input[name=email]').fill('reader@example.com')
+  await page.locator('input[name=code]').fill('123456')
+  await page.locator('input[name=password]').fill('testing456')
+  await page.locator('input[name=confirm]').fill('testing456')
+  await page.route('**/auth/reset',r=>r.fulfill({status:204}))
+  await page.getByText('重置密码',{exact:true}).click()
+  await expect(page.getByText('密码已重置，请重新登录')).toBeVisible()
 })

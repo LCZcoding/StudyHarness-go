@@ -4,45 +4,14 @@
 
 <script setup>
 import { computed } from 'vue'
-import { Marked } from 'marked'
+import { answerMarkdown as markdown } from '../utils/markdown.js'
 import DOMPurify from 'dompurify'
-import katex from 'katex'
 import { splitAnswerByQuotes } from '../utils/annotationResolve.js'
 
 const props = defineProps({
   text: { type: String, required: true },
   quotes: { type: Array, default: () => [] }
 })
-const markdown = new Marked({ gfm: true, breaks: true })
-markdown.use({
-  extensions: [{
-    name: 'documentMath',
-    level: 'inline',
-    start(source) { return source.search(/\\[([]|\$/) },
-    tokenizer(source) {
-      const match = /^(?:\\\((.+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$|\$([^\s$][^$\n]*?)\$(?!\w))/.exec(source)
-      if (!match) return
-      return {
-        type: 'documentMath',
-        raw: match[0],
-        formula: match[1] ?? match[2] ?? match[3] ?? match[4],
-        display: Boolean(match[2] || match[3])
-      }
-    },
-    renderer(token) {
-      const math = katex.renderToString(token.formula, {
-        output: 'mathml',
-        displayMode: token.display,
-        throwOnError: false,
-        trust: false,
-        maxExpand: 200,
-        maxSize: 20
-      })
-      return token.display ? '<span class="math-block">' + math + '</span>' : math
-    }
-  }]
-})
-
 const html = computed(() => {
   const safe = DOMPurify.sanitize(markdown.parse(props.text), {
     USE_PROFILES: { html: true, mathMl: true },

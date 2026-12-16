@@ -1,5 +1,7 @@
 <template>
-  <nav class="rail" aria-label="Study Harness">
+  <nav class="rail" aria-label="StudyHarness">
+    <RouterLink class="rail-item" to="/guide" title="StudyHarness" aria-label="StudyHarness"><BrandMark /></RouterLink>
+    <GlobalSearch />
     <RouterLink
       v-for="item in items"
       :key="item.to"
@@ -25,7 +27,7 @@
         <path d="M9.5 2h5l.6 2.6 1.9 1.1 2.6-.7 2.4 4.2-2 1.9v2l2 1.8-2.4 4.1-2.6-.7-1.9 1.1-.6 2.6h-5l-.6-2.6L7 18.3l-2.6.7L2 14.9 4 13v-2L2 9.2 4.4 5l2.6.7 1.9-1.1Z"/>
         <circle cx="12" cy="12" r="3.5"/>
       </svg>
-      <span>管理秘钥</span>
+      <span>设置</span>
     </RouterLink>
     <div class="rail-foot">
       <button class="logout" type="button" @click="error = ''; dialog.showModal()" aria-label="退出登录">
@@ -49,6 +51,8 @@
 </template>
 
 <script setup>
+import BrandMark from './BrandMark.vue'
+import GlobalSearch from './GlobalSearch.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { logout } from '../api/auth.js'
