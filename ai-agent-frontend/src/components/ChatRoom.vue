@@ -13,9 +13,8 @@
           </p>
         </div>
       </div>
-      <div class="h-right">
-        <ProjectLinks v-if="theme === 'guide'" />
-        <div v-else-if="chatId" class="room-id" :title="chatId">
+      <div v-if="theme !== 'guide' && chatId" class="h-right">
+        <div class="room-id" :title="chatId">
           <span class="rid-label">CHAT ID</span>
           <span class="rid-value">{{ shortChatId }}</span>
         </div>
@@ -160,7 +159,6 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { streamChat } from '../api/chatStream.js'
 import { renderMarkdown } from '../utils/markdown.js'
 import NoteDialog from './NoteDialog.vue'
-import ProjectLinks from './ProjectLinks.vue'
 import BrandMark from './BrandMark.vue'
 
 const props = defineProps({
