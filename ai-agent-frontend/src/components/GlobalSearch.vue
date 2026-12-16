@@ -1,6 +1,7 @@
 <template>
   <button type="button" class="search-launch" title="全局搜索" aria-label="全局搜索" @click="open">
-    <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>搜索
+    <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+    <span>搜索资料、批注和对话…</span>
   </button>
   <Teleport to="body">
     <dialog ref="dialog" aria-label="全局搜索" @close="stop">
@@ -88,13 +89,37 @@ function visit(row){
 }
 </script>
 <style scoped>
-.search-launch {display:grid;place-items:center;gap:3px;font-size:11px;min-height:46px;width:46px}
+.search-launch {
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: light-dark(#586274, #c1cada);
+  border: 1px solid light-dark(#c7d0df, #525b6c);
+  box-shadow: 0 1px 3px #2236530a;
+  font-size: 14px;
+  transition: border-color .16s, box-shadow .16s;
+}
+.search-launch svg { flex: none; width: 19px; height: 19px; }
+.search-launch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.search-launch:hover, .search-launch:focus-visible {
+  border-color: #6681f8;
+  box-shadow: 0 0 0 3px #6681f81a;
+}
+.search-launch:is(:hover, :focus-visible) svg { color: var(--ui-accent); }
+@media (max-width: 760px) {
+  .search-launch { height: 36px; gap: 7px; padding: 0 12px; font-size: 13px; }
+}
 dialog {margin:10vh auto;width:min(92vw,620px);max-height:75vh;border:1px solid #8884;border-radius:20px;background:var(--ui-surface);color:var(--ui-ink);padding:20px}
 dialog::backdrop {background:#10142466}
 header,nav {display:flex;align-items:center;gap:8px;margin-bottom:12px}
 input {flex:1;min-width:0;background:var(--ui-bg);color:inherit;border:1px solid #8885;border-radius:12px;padding:12px;font-size:16px}
-button {padding:7px 10px;border-radius:10px}
-button:hover,[aria-pressed=true] {background:var(--ui-hover);color:var(--ui-accent)}
+dialog button {padding:7px 10px;border-radius:10px}
+dialog button:hover,[aria-pressed=true] {background:var(--ui-hover);color:var(--ui-accent)}
 .result {display:block;text-align:left;width:100%;padding:12px;overflow-wrap:anywhere;line-height:1.6}
 small,.result div,p {color:var(--ui-ink-soft);font-size:13px}
 </style>

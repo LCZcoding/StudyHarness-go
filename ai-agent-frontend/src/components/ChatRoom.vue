@@ -6,7 +6,7 @@
       <div class="h-left">
         <div class="avatar"><BrandMark /></div>
         <div class="title-box">
-          <h1><template v-if="theme === 'guide'">StudyHarness · </template>{{ title }}</h1>
+          <h1>{{ title }}</h1>
           <p class="status">
             <i :class="['dot', { on: streaming }]"></i>
             {{ streaming ? streamingText : idleText }}

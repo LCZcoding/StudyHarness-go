@@ -180,6 +180,23 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	if strings.TrimSpace(result.Body.String()) != "[]" {
 		t.Fatalf("expected no annotations after cascading deletion, got %s", result.Body)
 	}
+
+	delete(annotationBody, "parentId")
+	annotationBody["blockKey"], annotationBody["quote"] = "p-1", "知识点"
+	annotationBody["question"] = "演示输出上限"
+	doContractRequest(t, mux, ownerCookie, "POST", "/api/annotations/ask", annotationBody, 422)
+	annotationBody["question"] = "演示长公式"
+	doContractRequest(t, mux, ownerCookie, "POST", "/api/annotations/ask", annotationBody, 200)
+	var saved []annotation
+	result = doContractRequest(t, mux, ownerCookie, "GET", listURL, nil, 200)
+	if err := json.Unmarshal(result.Body.Bytes(), &saved); err != nil || len(saved) != 1 || saved[0].Answer != longFormulaAnswer() {
+		t.Fatalf("expected a single complete formula, got %s", result.Body)
+	}
+	doContractRequest(t, mux, ownerCookie, "PATCH", fmt.Sprint("/api/annotations/", saved[0].ID), map[string]string{"answer": longFormulaAnswer()}, 200)
+}
+
+func longFormulaAnswer() string {
+	return strings.Repeat("甲", 1984) + "\n$$\n(wx_i+b-y_i)^2\n$$"
 }
 
 func openContractDB(t *testing.T) *sql.DB {
@@ -337,6 +354,14 @@ func mockStudyModel(t *testing.T) *httptest.Server {
 				t.Errorf("bad annotation model fields: %+v", request)
 			}
 			w.Header().Set("Content-Type", "application/json")
+			if strings.HasSuffix(last.Content, "演示输出上限") {
+				fmt.Fprint(w, "{\"choices\":[{\"message\":{\"content\":\"$$x^\"},\"finish_reason\":\"length\"}]}")
+				return
+			}
+			if strings.HasSuffix(last.Content, "演示长公式") {
+				fmt.Fprintf(w, "{\"choices\":[{\"message\":{\"content\":%q}}]}", longFormulaAnswer())
+				return
+			}
 			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"  上下文里的解释。  "}}],"usage":{"prompt_tokens":15,"completion_tokens":9}}`)
 		default:
 			t.Errorf("unknown prompt %q", first.Content)

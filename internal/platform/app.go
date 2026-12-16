@@ -97,6 +97,8 @@ func (a *App) ExplainImage(ctx context.Context, userID, system, prompt, dataURL 
 	return a.completeMessage(ctx, userID, "ANNOTATION_VISION", system, Message{Role: "user", Content: prompt, ImageURL: dataURL})
 }
 
+var ErrIncompleteAnswer = errors.New("model reached its output limit")
+
 func (a *App) completeMessage(ctx context.Context, userID, scene, system string, input Message) (string, error) {
 	start := time.Now()
 	messages := []Message{input}
@@ -108,6 +110,9 @@ func (a *App) completeMessage(ctx context.Context, userID, scene, system string,
 		return "", err
 	}
 	response, err := client.Complete(ctx, Request{Messages: messages})
+	if err == nil && response.LengthLimited && strings.HasPrefix(scene, "ANNOTATION") {
+		err = ErrIncompleteAnswer
+	}
 	a.Record(ctx, userID, scene, start, response, err)
 	return response.Text, err
 }

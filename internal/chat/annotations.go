@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	maxAnnotations = 200
-	maxDepth       = 8
-	annotationCols = `id, user_id::text, target_type, target_id, parent_id,
+	maxAnnotations      = 200
+	maxAnnotationAnswer = 16000
+	maxDepth            = 8
+	annotationCols      = `id, user_id::text, target_type, target_id, parent_id,
 		block_key, quote, question, answer, edited, created_at`
 )
 
@@ -191,15 +192,16 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer = strings.TrimSpace(answer)
+	if errors.Is(err, platform.ErrIncompleteAnswer) || platform.TextLen(answer) > maxAnnotationAnswer {
+		platform.Error(w, http.StatusUnprocessableEntity, "回答过长，未保存不完整的批注。请缩小提问范围后重试。")
+		return
+	}
 	if err != nil || answer == "" {
 		platform.Error(w, http.StatusInternalServerError, "批注生成失败，请重试")
 		return
 	}
-	limit := 200
-	if document {
-		limit = 2000
-	}
-	s.insertAnnotation(w, ctx, userID, input, truncate(answer, limit))
+	// Cutting a reply mid-expression loses both the math and its closing delimiter.
+	s.insertAnnotation(w, ctx, userID, input, answer)
 }
 
 func (s server) annotationTarget(w http.ResponseWriter, ctx context.Context, userID, targetType, targetID string) (string, bool) {
@@ -368,7 +370,7 @@ func (s server) patchAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if !validText(*answer, 2000) {
+	if !validText(*answer, maxAnnotationAnswer) {
 		if _, ok := s.ownedAnnotation(w, ctx, userID, id, "无权修改该批注"); ok {
 			platform.Error(w, http.StatusBadRequest, "答案不合法")
 		}

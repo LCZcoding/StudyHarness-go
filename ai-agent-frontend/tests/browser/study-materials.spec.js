@@ -455,11 +455,14 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
   expect(state.uploaded.sourceFilename).toBe('公式复习.md')
 
   await page.goto('/settings')
-  await expect(page.getByRole('link', { name: /图文申请教程/ })).toHaveAttribute('href', 'https://note.sichenai.cc/faq/get-api-key')
-  await expect(page.getByText('免责声明。')).toBeVisible()
   await expect(page.getByRole('heading', { name: '站点活跃统计' })).toBeVisible()
   await expect(page.getByText('独立访客 UV')).toBeVisible()
   await expect(page.getByText('页面访问 PV')).toBeVisible()
+  await page.getByRole('link', { name: 'API Key 管理' }).click()
+  await expect(page.getByRole('link', { name: /图文申请教程/ })).toHaveAttribute('href', 'https://note.sichenai.cc/faq/get-api-key')
+  await expect(page.locator('#deepseek-key-disclaimer')).toBeHidden()
+  await page.getByText('使用说明与免责声明').click()
+  await expect(page.locator('#deepseek-key-disclaimer')).toBeVisible()
   expect(state.visits).toBeGreaterThanOrEqual(4)
 })
 
@@ -734,7 +737,7 @@ test('课件菜单改名保留扩展名，刷新后显示新名称', async ({ pa
   await expect(page).toHaveURL(/materials$/)
 })
 
-test('全局搜索跳到课件，显示多行公式、持久高亮与批注连线', async ({page})=>{
+test('全局搜索跳到课件，显示多行公式、持久高亮并支持无连线定位', async ({page})=>{
   await stubSite(page)
   const answer = '均方误差最小化，有\n$$\n(\\hat w,\\hat b)\n=\n\\arg\\min_{(w,b)}\n\\sum_{i=1}^{m}(f(x_i)-y_i)^2\n$$'
   const notes = [{id:7,blockKey:'p-1-t-6',quote:'materials',question:'误差',answer},
@@ -749,11 +752,31 @@ test('全局搜索跳到课件，显示多行公式、持久高亮与批注连�
   await expect(page.locator('.linked-card')).toHaveAttribute('data-annotation-id','7')
   await expect(page.locator('.document-answer .math-block math')).toHaveCount(1)
   await expect(page.locator('.page-text mark')).toHaveCount(2)
-  await expect(page.locator('.annotation-links path.active')).toHaveCount(1)
+  await expect(page.locator('.slide-text-highlight.linked-source').first()).toBeVisible()
+  await expect(page.locator('svg.annotation-links')).toHaveCount(0)
   await page.locator('.page-text mark').first().click()
   await expect(page.locator('.linked-card')).toHaveAttribute('data-annotation-id','8')
   await page.locator('.slide-text-hit.annotated').last().click()
   await expect(page.locator('.linked-card')).toHaveAttribute('data-annotation-id','7')
+})
+
+test('旧批注仅缺结束符时显示平方，缺失指数时保留原文并提示', async ({ page }) => {
+  await stubSite(page)
+  const note = { blockKey: 'p-1-t-0', quote: 'Study', question: '平方以后呢？' }
+  const tail = '平方以后：\n\n$$\n(wx_i+b-y_i)^'
+  await page.route('**/annotations?**', route => route.fulfill({ json: [
+    { ...note, id: 1, answer: tail + '2' },
+    { ...note, id: 2, answer: tail },
+    { ...note, id: 3, answer: tail + '2\n$$\n后面的说明' }
+  ] }))
+  await page.goto('/materials/documents/' + pdfID)
+  const answers = page.locator('.document-answer')
+  await expect(answers.nth(0).locator('math msup')).toContainText('2')
+  await expect(answers.nth(1).locator('.math-incomplete code')).toHaveText('(wx_i+b-y_i)^')
+  await expect(answers.nth(1)).toContainText('公式不完整')
+  await expect(answers.nth(1).locator('math')).toHaveCount(0)
+  await expect(answers.nth(2).locator('math msup')).toContainText('2')
+  await expect(answers.nth(2)).toContainText('后面的说明')
 })
 
 test('账户设置提交、邮箱注册及重置密码',async({page})=>{
@@ -761,6 +784,8 @@ test('账户设置提交、邮箱注册及重置密码',async({page})=>{
   await page.route('**/auth/options',r=>r.fulfill({json:{emailEnabled:true}}))
   await page.route('**/auth/account',r=>r.fulfill({json:{emailEnabled:true,email:'a@example.com'}}))
   await page.goto('/settings')
+  await expect(page.getByLabel('新用户名')).toHaveCount(0)
+  await page.getByRole('button',{name:'修改用户名'}).click()
   await page.getByLabel('新用户名').fill('reader')
   await page.locator('input[name=password]').fill('testing123')
   const change=page.waitForRequest(r=>r.method()==='PUT' && r.url().endsWith('/auth/account'))
@@ -779,4 +804,121 @@ test('账户设置提交、邮箱注册及重置密码',async({page})=>{
   await page.route('**/auth/reset',r=>r.fulfill({status:204}))
   await page.getByText('重置密码',{exact:true}).click()
   await expect(page.getByText('密码已重置，请重新登录')).toBeVisible()
+})
+
+test('设置标签独立显示，滚动右栏时导航固定，聊天可直达 Key 管理', async ({page}) => {
+  await stubSite(page)
+  await page.setViewportSize({width: 1100, height: 560})
+  await page.goto('/guide')
+  await page.getByRole('link', {name: '配置 Key'}).click()
+  await expect(page).toHaveURL(/settings\?tab=key/)
+  await expect(page.getByText('DeepSeek API Key', {exact:true})).toBeVisible()
+  await expect(page.locator('.account')).toBeHidden()
+  const side = page.locator('.rail')
+  const before = await side.boundingBox()
+  await page.locator('.view').evaluate(el => { el.scrollTop = el.scrollHeight })
+  expect(await page.locator('.view').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  expect(await side.boundingBox()).toEqual(before)
+  await page.getByRole('link', {name:'账号设置'}).click()
+  await expect(page.locator('.account')).toBeVisible()
+  await expect(page.locator('#deepseek-key')).toBeHidden()
+  await page.setViewportSize({width: 375, height: 667})
+  await page.getByRole('button', {name:'修改密码'}).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  for(const tab of ['API Key 管理','账号设置']) {
+    await page.getByRole('link',{name:tab}).click()
+    expect(await page.locator('.view').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  }
+})
+
+test('账号设置里可用已绑定邮箱重置密码，不需要旧密码', async ({page}) => {
+  const state = await stubSite(page)
+  await page.route('**/auth/account',r=>r.fulfill({json:{emailEnabled:true,email:'a@example.com'}}))
+  await page.route('**/auth/email-code',r=>r.fulfill({status:204}))
+  await page.route('**/auth/reset',r=>{state.user=null; return r.fulfill({status:204})})
+  await page.goto('/settings')
+  await page.getByRole('button',{name:'修改密码'}).click()
+  await page.getByText('通过邮箱找回密码').click()
+  const form = page.getByRole('dialog')
+  await expect(form.locator('[name=email]')).toHaveValue('a@example.com')
+  await expect(form.locator('[name=password]')).toHaveCount(0)
+  const sent = page.waitForRequest('**/auth/email-code')
+  await form.getByRole('button',{name:'获取验证码'}).click()
+  expect((await sent).postDataJSON()).toEqual({email:'a@example.com',purpose:'reset'})
+  await form.locator('[name=code]').fill('123456')
+  await form.locator('[name=newPassword]').fill('example-new')
+  await form.locator('[name=confirm]').fill('example-new')
+  const saved = page.waitForRequest('**/auth/reset')
+  await form.getByRole('button',{name:'重置密码'}).click()
+  expect((await saved).postDataJSON()).toEqual({email:'a@example.com',purpose:'reset',code:'123456',newPassword:'example-new'})
+  await expect(page).toHaveURL(/login$/)
+})
+
+test('目录加载期间的滚动优先于旧位置，折叠资料按需渲染', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'math', name: '数学' }]
+  state.documents = Array.from({ length: 30 }, (_, i) => ({
+    ...pdf, id: 'doc-' + i, folderId: i < 10 ? 'math' : ''
+  }))
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.route('/api/knowledge-items', async route => {
+    await pending
+    await route.fulfill({ json: [] })
+  })
+  await page.goto('/materials')
+  const pane = page.locator('main.content')
+  const rows = pane.locator('.imported-row')
+  await expect(rows).toHaveCount(20)
+  await pane.hover()
+  await page.mouse.wheel(0, 420)
+  const position = () => pane.evaluate(el => el.scrollTop)
+  await expect.poll(position).toBeGreaterThan(0)
+  release()
+  await expect(pane.locator('.loading')).toHaveCount(0)
+  await expect.poll(position).toBeGreaterThan(0)
+  await pane.locator('[data-folder="math"] > summary').click()
+  await expect(rows).toHaveCount(30)
+  await pane.evaluate(el => { el.scrollTop = 300 })
+  await page.locator('.app-topbar .brand').click()
+  await expect(page).toHaveURL(/\/guide$/)
+  await page.goBack()
+  await expect.poll(position).toBe(300)
+})
+
+test('固定顶栏在资料库、阅读和聊天页提供唯一的全局搜索', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'a', name: '机器学习' }]
+  state.documents = Array.from({ length: 20 }, (_, i) => ({ ...pdf, id: 'doc-' + i, folderId: 'a' }))
+  await page.route('/api/search/index', route => route.fulfill({ json: { done: true } }))
+  await page.setViewportSize({ width: 1360, height: 720 })
+  const launch = page.getByRole('button', { name: '全局搜索' })
+  for (const path of ['/materials?folder=a', '/materials/documents/' + pdfID + '?folder=a', '/guide']) {
+    await page.goto(path)
+    await expect(launch).toBeVisible()
+    await expect(page.locator('.app-topbar .brand')).toHaveText('StudyHarness')
+    if (path.startsWith('/materials?')) {
+      await page.locator('.imported-row').last().scrollIntoViewIfNeeded()
+      expect(await page.locator('.content').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+      expect((await page.locator('.app-topbar').boundingBox()).y).toBe(0)
+    }
+    if (path.includes('/documents/')) {
+      await expect(page.locator('.app-topbar .folder')).toHaveText('机器学习')
+    }
+    const box = await launch.boundingBox()
+    expect(box.width).toBeGreaterThan(550)
+    expect(box.x + box.width / 2).toBeCloseTo(680, 0)
+    await launch.click()
+    await expect(page.getByRole('searchbox')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: '全局搜索' })).toBeHidden()
+  }
+  await page.setViewportSize({ width: 375, height: 720 })
+  const mobile = await launch.boundingBox()
+  expect(mobile.x + mobile.width).toBeLessThanOrEqual(375)
+  await launch.click()
+  await expect(page.getByRole('searchbox')).toBeFocused()
 })

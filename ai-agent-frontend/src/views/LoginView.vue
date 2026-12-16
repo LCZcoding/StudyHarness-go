@@ -7,15 +7,16 @@
     </header>
 
     <main v-if="reset" class="card">
-      <h1>找回密码</h1>
+      <h1>通过邮箱找回密码</h1>
+      <p class="sub">输入账号已绑定的邮箱，用 6 位验证码设置新密码。成功后所有设备都需要重新登录。</p>
       <form @submit.prevent="recover">
         <EmailCode purpose="reset"/>
         <PasswordField name="password" label="新密码" autocomplete="new-password" placeholder="至少 6 个字符"/>
         <PasswordField name="confirm" label="确认密码" autocomplete="new-password" placeholder="再输入一次"/>
-        <p role="alert">{{ error }}</p>
-        <button :disabled="loading">重置密码</button>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button :disabled="loading">{{ loading ? '正在重置…' : '重置密码' }}</button>
       </form>
-      <button type="button" @click="reset=false;error=''">返回登录</button>
+      <button type="button" class="return-login" :disabled="loading" @click="reset=false;error=''">返回登录</button>
     </main>
     <main v-else class="card">
       <h1>{{ isRegister ? '注册' : '登录' }}</h1>
@@ -109,6 +110,8 @@ onMounted(async()=>{
   try { emailEnabled.value=(await request.get('/auth/options')).emailEnabled } catch { /* 旧服务仍支持图形验证码 */ }
 })
 async function recover(e){
+  if (loading.value) return
+  error.value = ''
   const {email,code,password,confirm}=Object.fromEntries(new FormData(e.currentTarget))
   if(password!==confirm){error.value='两次输入的密码不一致';return}
   loading.value=true
@@ -367,6 +370,7 @@ button {
 button:not(:disabled):hover {
   background: var(--ui-ink-hover);
 }
+button.return-login, button.return-login:not(:disabled):hover { color: var(--ui-accent); background: transparent; }
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;

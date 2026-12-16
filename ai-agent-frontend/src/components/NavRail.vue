@@ -1,7 +1,5 @@
 <template>
   <nav class="rail" aria-label="StudyHarness">
-    <RouterLink class="rail-item" to="/guide" title="StudyHarness" aria-label="StudyHarness"><BrandMark /></RouterLink>
-    <GlobalSearch />
     <RouterLink
       v-for="item in items"
       :key="item.to"
@@ -45,14 +43,11 @@
           <button :disabled="busy" @click="signOut">{{ busy ? '退出中…' : '确认退出' }}</button>
         </div>
       </dialog>
-      <span class="avatar" :title="currentUsername">{{ avatarText }}</span>
     </div>
   </nav>
 </template>
 
 <script setup>
-import BrandMark from './BrandMark.vue'
-import GlobalSearch from './GlobalSearch.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { logout } from '../api/auth.js'
@@ -121,7 +116,6 @@ const items = [
 // 前缀匹配：/quiz/:id 与 /guide/:id 都能点亮对应入口
 const isActive = (to) => route.path === to || route.path.startsWith(to + '/')
 
-const avatarText = computed(() => (currentUsername.value || '我').slice(0, 1))
 </script>
 
 <style scoped>
@@ -137,7 +131,7 @@ const avatarText = computed(() => (currentUsername.value || '我').slice(0, 1))
   background: var(--ui-bg);
 }
 
-.rail { overflow-y: auto; }
+.rail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .rail-item { flex: none; }
 .rail-item.friends { margin-top: auto; height: 50px; gap: 2px; align-content: center; font-size: 11px; color: light-dark(#27272a, #e8e9ee); }
 .rail-foot { display: grid; justify-items: center; gap: 12px; }
@@ -174,17 +168,7 @@ p { font-size: 14px; overflow-wrap: anywhere; }
   color: var(--ui-ink);
 }
 
-.avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--ui-selected);
-  color: var(--ui-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
+
 
 @media (max-width: 820px) {
   .rail {

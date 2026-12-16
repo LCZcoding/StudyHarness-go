@@ -1,9 +1,6 @@
 <template>
   <span ref="host" hidden></span>
   <Teleport to="body">
-    <svg class="annotation-links" aria-hidden="true">
-      <path v-for="l in lines" :key="l.id" :d="l.d" :class="{active:l.active}" pathLength="1"/>
-    </svg>
     <dialog ref="picker" aria-label="选择批注">
       <button v-for="note in choices" :key="note.id" @click="picker.close(); focus(note.id)">{{ note.question }}</button>
       <button @click="picker.close()">取消</button>
@@ -16,8 +13,8 @@ import { routeLocationKey } from 'vue-router'
 const props=defineProps({tree:Map,expanded:Object})
 const emit=defineEmits(['activate'])
 const route=inject(routeLocationKey,null)
-const host=ref(),picker=ref(),choices=ref([]),lines=ref([])
-let root,observer,resize,frame,active,hover,previous
+const host=ref(),picker=ref(),choices=ref([])
+let root,observer,frame,active,hover,previous
 function ids(el){
   if (!el) return []
   const noteIds=el.dataset.notes || el.dataset.hoverNotes
@@ -77,22 +74,10 @@ function over(e){
   if(hover!==next){hover=next;schedule()}
 }
 function leave(){hover=null;schedule()}
-function schedule(){if(!frame) frame=requestAnimationFrame(draw)}
-function visible(el,r){
-  if(!r.width || r.bottom<0 || r.top>innerHeight || r.right<0 || r.left>innerWidth)return false
-  for(let a=el.parentElement;a && a!==root;a=a.parentElement){
-    if(a.scrollHeight<=a.clientHeight && a.scrollWidth<=a.clientWidth)continue
-    if(getComputedStyle(a).overflow==='visible')continue
-    const box=a.getBoundingClientRect()
-    if(r.right<box.left || r.left>box.right || r.top>box.bottom || r.bottom<box.top)return false
-  }
-  return true
-}
-function draw(){
+function schedule(){if(!frame) frame=requestAnimationFrame(syncHighlights)}
+function syncHighlights(){
   frame=0
   const selected=hover||active
-  const next=[]
-  const seen=new Set()
   const current=selected && card(selected)
   if(previous!==current){
     previous?.classList.remove('linked-card')
@@ -100,23 +85,8 @@ function draw(){
     previous=current
   }
   for(const el of root.querySelectorAll(selector)){
-    const list=ids(el)
-    el.classList.toggle('linked-source',list.includes(selected))
-    if(innerWidth<800 || !list.length || el.closest('.page-text'))continue
-    for(const id of list){
-      if(seen.has(id) || (props.tree.size>6 && selected!==id))continue
-      const dest=card(id)?.querySelector('.card-head')
-      if(!dest)continue
-      const a=el.getBoundingClientRect(), b=dest.getBoundingClientRect()
-      if(!visible(el,a)||!visible(dest,b))continue
-      const x=a.right,y=a.top+a.height/2,u=b.left-6,v=b.top+b.height/2
-      if(u<x && !el.closest('.answer'))continue
-      const mid= u>x ? (x+u)/2 : Math.max(x,b.right)+10
-      next.push({id,active:id===selected,d:'M'+x+' '+y+' C'+mid+' '+y+' '+mid+' '+v+' '+(u>x?u:b.right)+' '+v})
-      seen.add(id)
-    }
+    el.classList.toggle('linked-source', ids(el).includes(selected))
   }
-  lines.value=next
 }
 function fromSearch(){
   const id=route?.query.annotation
@@ -131,35 +101,22 @@ watch(()=>props.tree,(tree,old)=>{
 onMounted(()=>{
   root=host.value.parentElement
   observer=new MutationObserver(schedule)
-  observer.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','hidden']})
-  resize=new ResizeObserver(schedule)
-  resize.observe(root)
+  observer.observe(root,{childList:true,subtree:true,characterData:true})
   root.addEventListener('click',click)
   root.addEventListener('pointerover',over)
   root.addEventListener('pointerleave',leave)
-  window.addEventListener('scroll',schedule,true)
-  window.addEventListener('resize',schedule)
   fromSearch()
   schedule()
 })
 onUnmounted(()=>{
   observer?.disconnect()
-  resize?.disconnect()
   root?.removeEventListener('click',click)
   root?.removeEventListener('pointerover',over)
   root?.removeEventListener('pointerleave',leave)
-  window.removeEventListener('scroll',schedule,true)
-  window.removeEventListener('resize',schedule)
   cancelAnimationFrame(frame)
 })
 </script>
 <style scoped>
-.annotation-links {position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;fill:none;stroke:#9296a766;stroke-width:1}
-.active {stroke:var(--ui-accent);stroke-width:1.4}
-@media(prefers-reduced-motion:no-preference){
-.active {stroke-dasharray:1;animation:trace .35s ease-out}
-@keyframes trace {from{stroke-dashoffset:1}}
-}
 dialog {margin:auto;max-width:min(440px,92vw);border:1px solid #8885;border-radius:16px;padding:14px}
 button {display:block;text-align:left;width:100%;padding:12px;overflow-wrap:anywhere}
 button:hover {background:var(--ui-hover)}

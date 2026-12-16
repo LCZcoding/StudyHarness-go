@@ -3,6 +3,7 @@
     <AnnotationLinks ref="links" :tree="annotationTree" :expanded="expanded" @activate="activate" />
     <header class="reader-head">
       <div class="document-heading">
+        <BackLink :to="{ name: 'materials', query: { folder: route.query.folder } }" />
         <h1 :title="detail?.filename">{{ detail?.filename || '文档阅读' }}</h1>
       </div>
       <button v-if="detail" type="button" class="control" :aria-expanded="!collapsed" aria-controls="reader-margin"
@@ -178,6 +179,7 @@
 </template>
 
 <script setup>
+import BackLink from '../components/BackLink.vue'
 import AnnotationLinks from '../components/AnnotationLinks.vue'
 import { askKey } from '../utils/askKey.js'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -764,6 +766,7 @@ async function submit() {
   background: var(--panel);
   border-bottom: 1px solid var(--edge);
 }
+.document-heading :deep(.back-link) { flex: none; }
 .document-heading { min-width: 0; flex: 1; display: flex; align-items: center; gap: 12px; }
 h1 {
   margin: 0;

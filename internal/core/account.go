@@ -205,6 +205,13 @@ func (h handlers) updateAccount(w http.ResponseWriter, r *http.Request) {
 		platform.Error(w, 400, "操作无效")
 		return
 	}
+	// Validate before consuming a single-use email code.
+	if in.Purpose == "password" || in.Purpose == "reset" {
+		if strings.TrimSpace(in.NewPassword) == "" || platform.TextLen(in.NewPassword) < 6 || len(in.NewPassword) > 72 {
+			platform.Error(w, 400, "密码至少 6 字符，最多 72 字节")
+			return
+		}
+	}
 	if in.Purpose == "reset" {
 		if !h.email.enabled() || email == "" {
 			platform.Error(w, 400, "邮箱不可用")
@@ -257,10 +264,6 @@ func (h handlers) updateAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		result, err = db.ExecContext(ctx, "UPDATE t_user SET email=$1 WHERE id=$2 AND password_hash=$3 AND NOT EXISTS (SELECT 1 FROM t_user WHERE lower(username)=$1 AND id<>$2)", email, id, hash)
 	case "password", "reset":
-		if strings.TrimSpace(in.NewPassword) == "" || platform.TextLen(in.NewPassword) < 6 || len(in.NewPassword) > 72 {
-			platform.Error(w, 400, "密码至少 6 字符，最多 72 字节")
-			return
-		}
 		next, e := bcrypt.GenerateFromPassword([]byte(in.NewPassword), bcrypt.DefaultCost)
 		if e != nil {
 			platform.InternalError(w, e)

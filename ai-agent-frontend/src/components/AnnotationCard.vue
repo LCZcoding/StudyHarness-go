@@ -89,7 +89,7 @@ import { splitAnswerByQuotes } from '../utils/annotationResolve.js'
 const props = defineProps({
   annotation: { type: Object, required: true },
   depth: { type: Number, default: 0 },
-  answerLimit: { type: Number, default: 2000 }
+  answerLimit: { type: Number, default: 16000 }
 })
 const emit = defineEmits(['changed', 'error'])
 
