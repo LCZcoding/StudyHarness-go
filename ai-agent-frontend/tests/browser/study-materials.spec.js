@@ -97,6 +97,28 @@ async function stubSite(page) {
   return state
 }
 
+test('目录慢请求完成时保留用户滚动位置，即使之前保存了其他位置', async ({ page }) => {
+  const state = await stubSite(page)
+  state.documents = Array.from({ length: 30 }, (_, i) => ({ ...pdf, id: 'doc-' + i }))
+  await page.addInitScript(() => sessionStorage.setItem('materials-scroll:alice:directory', '150'))
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.route('/api/knowledge-items', async route => {
+    await pending
+    await route.fulfill({ json: [] })
+  })
+  await page.goto('/materials')
+  const pane = page.locator('main.content')
+  await expect(pane.locator('.imported-row')).toHaveCount(30)
+  await pane.hover()
+  await page.mouse.wheel(0, 420)
+  const position = () => pane.evaluate(el => el.scrollTop)
+  await expect.poll(position).toBeGreaterThan(300)
+  release()
+  await expect(pane.locator('.loading')).toHaveCount(0)
+  expect(await position()).toBeGreaterThan(300)
+})
+
 test('重新打开课件按账号续读，指定页码优先，回到第一页也会保存', async ({ page }) => {
   const state = await stubSite(page)
   await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, pageCount: 2 } }))
