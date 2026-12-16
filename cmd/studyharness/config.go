@@ -40,14 +40,15 @@ type Config struct {
 	FriendName          string
 	FriendURL           string
 
-	DeepSeekBYOK  bool
-	AI            platform.Client
-	HistoryChars  int
-	TavilyKey     string
-	DataDir       string
-	ImagesMCPURL  string
-	PDFFont       string
-	OfficeCommand string
+	DeepSeekBYOK           bool
+	AI                     platform.Client
+	HistoryChars           int
+	SMTPUser, SMTPPassword string
+	TavilyKey              string
+	DataDir                string
+	ImagesMCPURL           string
+	PDFFont                string
+	OfficeCommand          string
 }
 
 func loadConfig() (Config, error) {
@@ -107,6 +108,8 @@ func loadConfig() (Config, error) {
 	cfg.ImagesMCPURL = local.Get("STUDY_IMAGES_MCP_URL")
 	cfg.PDFFont = local.Get("STUDY_PDF_FONT")
 	cfg.OfficeCommand = local.Text("STUDY_SOFFICE", "soffice")
+	cfg.SMTPUser = local.Get("STUDY_SMTP_USER")
+	cfg.SMTPPassword = local.Get("STUDY_SMTP_PASSWORD")
 	cfg.TavilyKey = local.Get("TAVILY_API_KEY")
 	cfg.AI = aiConfig(local)
 	return cfg, nil

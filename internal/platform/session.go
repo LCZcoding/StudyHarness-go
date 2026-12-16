@@ -167,3 +167,18 @@ func (a *App) IsHTTPS(r *http.Request) bool {
 	return err == nil && a.HTTPSProxyIP.IsValid() && peer.Addr().Unmap() == a.HTTPSProxyIP.Unmap() &&
 		len(forwarded) == 1 && strings.EqualFold(strings.TrimSpace(forwarded[0]), "https")
 }
+
+// RevokeUser clears every local login, including session-scoped model credentials.
+func (a *App) RevokeUser(user string) {
+	a.sessionMu.Lock()
+	tokens := make([]string, 0)
+	for token, current := range a.sessions {
+		if current.userID == user {
+			tokens = append(tokens, token)
+		}
+	}
+	a.sessionMu.Unlock()
+	for _, token := range tokens {
+		a.discardSession(token)
+	}
+}

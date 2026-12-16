@@ -1,5 +1,6 @@
 <template>
   <div class="document-reader">
+    <AnnotationLinks ref="links" :tree="annotationTree" :expanded="expanded" @activate="activate" />
     <header class="reader-head">
       <div class="document-heading">
         <h1 :title="detail?.filename">{{ detail?.filename || '文档阅读' }}</h1>
@@ -49,7 +50,7 @@
               ref="pagePreview" :style="{ width: sheetWidth }" :key="detail.id + ':' + page"
               :canvas="pageCanvas" :display-canvas="sharpCanvas" :label="'第 ' + page + ' ' + unit + '预览'"
               :selecting="selecting" :region="shownRegion" @region="pickRegion"
-              :text-boxes="pageText ? textBoxes : []" :page-text="pageText" :text-range="shownTextRange"
+              :text-boxes="pageText ? textBoxes : []" :page-text="pageText" :text-range="shownTextRange" :ranges="ranges" @pick="links.choose($event)"
               :text-selection-disabled="asking" @text-selection="setPreviewSelection"
             >
               <div
@@ -69,12 +70,12 @@
                   </div>
                   <blockquote class="citation">{{ previewSelection.quote }}</blockquote>
                   <textarea
-                    id="slide-question" ref="inlineQuestionBox" v-model="question" rows="2" maxlength="500" :disabled="asking"
-                    aria-label="就选中文字提问" placeholder="你想了解什么？"
+                    id="slide-question" ref="inlineQuestionBox" v-model="question" @keydown="askKey($event, submit)" rows="2" maxlength="500" :disabled="asking"
+                    aria-label="就选中文字提问" placeholder="你想了解什么？Enter 发送，Shift + Enter 换行"
                   ></textarea>
                   <p v-if="askError" class="error" role="alert">{{ askError }}</p>
                   <button type="submit" class="control send" :disabled="!question.trim() || asking">
-                    {{ asking ? '正在生成批注…' : '生成批注' }}
+                    {{ asking ? '正在生成批注…' : '发送' }}
                   </button>
                 </form>
               </div>
@@ -112,7 +113,7 @@
             <div
               ref="textBox" class="page-text" tabindex="0" aria-label="可选中的页面文字"
               @pointerup="readSelection" @keyup="readSelection"
-            ><template v-for="(segment, i) in textSegments" :key="i"><mark v-if="segment.hit">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template></div>
+            ><template v-for="(segment, i) in textSegments" :key="i"><mark v-if="segment.hit" :data-notes="segment.ids.join(',')">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template></div>
           </template>
           <p v-if="!choice && askError" class="error" role="alert">{{ askError }}</p>
         </section>
@@ -124,12 +125,12 @@
           </div>
           <blockquote class="citation">{{ choice.quote }}</blockquote>
           <textarea
-            id="document-question" ref="questionBox" v-model="question" rows="3" maxlength="500" :disabled="asking"
-            placeholder="你想了解什么？"
+            id="document-question" ref="questionBox" v-model="question" @keydown="askKey($event, submit)" rows="3" maxlength="500" :disabled="asking"
+            placeholder="你想了解什么？Enter 发送，Shift + Enter 换行"
           ></textarea>
           <p v-if="askError" class="error" role="alert">{{ askError }}</p>
           <button type="submit" class="control send" :disabled="!question.trim() || asking">
-            {{ asking ? '正在生成批注…' : '生成批注' }}
+            {{ asking ? '正在生成批注…' : '发送' }}
           </button>
         </form>
 
@@ -138,6 +139,7 @@
             <h2>本页批注</h2>
             <span class="count">{{ pageAnnotations.length }}</span>
           </div>
+          <p v-if="asking" role="status"><i class="study-spinner"></i> 正在思考… {{ question }}</p>
           <p v-if="annotationError" class="error" role="alert">{{ annotationError }}</p>
           <p v-if="annotationsLoading" class="hint">正在加载批注…</p>
           <p v-else-if="!annotationError && !pageAnnotations.length" class="hint">这页还没有批注。</p>
@@ -164,8 +166,8 @@
         <button type="button" class="text-action" :disabled="asking" @click="cancelFollowUp">取消</button>
       </div>
       <blockquote class="citation">{{ choice.quote }}</blockquote>
-      <textarea id="document-follow-up" v-model="question" rows="3" maxlength="500" :disabled="asking"
-        placeholder="你想继续了解什么？" @keydown.ctrl.enter.prevent="submit" @keydown.meta.enter.prevent="submit"
+      <textarea id="document-follow-up" v-model="question" @keydown="askKey($event, submit)" rows="3" maxlength="500" :disabled="asking"
+        placeholder="你想继续了解什么？"
       ></textarea>
       <p v-if="askError" class="error" role="alert">{{ askError }}</p>
       <button type="submit" class="control send" :disabled="!question.trim() || asking">
@@ -176,6 +178,8 @@
 </template>
 
 <script setup>
+import AnnotationLinks from '../components/AnnotationLinks.vue'
+import { askKey } from '../utils/askKey.js'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AnnotationCard from '../components/AnnotationCard.vue'
@@ -297,15 +301,34 @@ const inlineQuestionPosition = computed(() => {
   return { '--ask-x': `${x * 100}%`, '--ask-y': `${(above ? y : y + height) * 100}%`,
     '--ask-shift': above ? 'calc(-100% - 6px)' : '6px' }
 })
+const links = ref()
+function activate(note) {
+  if (pageOf(note) !== page.value) return
+  collapsed.value = false
+  activeAnnotation.value = note
+}
+const ranges = computed(() => pageAnnotations.value.flatMap(note => {
+  const offset = textOffsetOf(note)
+  if (!Number.isInteger(offset) || !pageText.value || !note.quote) return []
+  const match = pageText.value.startsWith(note.quote,offset)
+    ? {offset,end:offset+note.quote.length} : findLegacyQuote(note.quote,pageText.value)
+  return match ? [{...match,id:note.id}] : []
+}))
 const textSegments = computed(() => {
   const text = pageText.value
-  if (!savedTextRange.value) return [{ text, hit: false }]
-  const { offset, end, quote } = savedTextRange.value
-  return [
-    { text: text.slice(0, offset), hit: false },
-    { text: quote, hit: true },
-    { text: text.slice(end), hit: false }
-  ]
+  const all = [...ranges.value]
+  if (savedTextRange.value) all.push(savedTextRange.value)
+  const edges = [...new Set([0,text.length,...all.flatMap(r=>[r.offset,r.end])])].sort((a,b)=>a-b)
+  return edges.slice(1).map((end,i)=>{
+    const start = edges[i]
+    const matches = all.filter(r=>r.offset<=start && r.end>=end)
+    return {text:text.slice(start,end), hit:!!matches.length, ids:matches.map(r=>r.id).filter(Boolean)}
+  })
+})
+watch([page,()=>detail.value?.id,()=>route.query.annotation],async()=>{
+  await nextTick()
+  const id=Number(route.query.annotation)
+  if(pageOf(annotationTree.value.get(id)||{})===page.value) links.value?.focus(id)
 })
 const shownRegion = computed(() => {
   if (!activeAnnotation.value) return choice.value?.region || null
@@ -662,14 +685,17 @@ function clearChoice() {
 }
 
 function locate(note) {
+  links.value?.focus(note.id, false)
   closePreviewQuestion()
   if (choice.value?.parentId) cancelFollowUp()
   selecting.value = false
   activeAnnotation.value = note
   nextTick(() => {
     const region = previewBox.value?.querySelector('.region')
+    const marks = [...(previewBox.value?.querySelectorAll('[data-notes]') || []),
+      ...(textBox.value?.querySelectorAll('mark') || [])]
     const anchor = Number.isInteger(textOffsetOf(note))
-      ? previewBox.value?.querySelector('.slide-text-highlight') || textBox.value?.querySelector('mark') || textBox.value
+      ? marks.find(el=>el.dataset.notes?.split(',').includes(String(note.id))) || textBox.value
       : region || previewBox.value
     anchor?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
@@ -679,7 +705,7 @@ async function submit() {
   if (!choice.value || !question.value.trim() || asking.value) return
   const documentId = id.value
   const number = page.value
-  const showAnswer = inlineQuestion.value
+  const originalScroll = margin.value?.scrollTop
   const { key, quote, parentId, region, offset } = choice.value
   const prompt = question.value.trim()
   asking.value = true
@@ -699,9 +725,9 @@ async function submit() {
       if (parentId) expanded.openAll([parentId])
     }
     annotations.value = [...annotations.value.filter(row => row.id !== note.id), note]
-    if ((showAnswer || parentId) && page.value === number) {
-      collapsed.value = false
-      nextTick(() => margin.value?.querySelector(`[data-annotation-id="${note.id}"]`)?.scrollIntoView({ block: 'nearest' }))
+    if (page.value === number) {
+      await nextTick()
+      links.value?.focus(note.id, margin.value?.scrollTop === originalScroll)
     }
     loadAnnotations()
   } catch (e) {

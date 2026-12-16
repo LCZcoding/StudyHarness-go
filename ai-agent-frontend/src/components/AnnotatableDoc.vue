@@ -1,6 +1,7 @@
 <template>
   <div ref="layoutRef" class="doc-layout" @mouseup="onMouseUp" @click="onLayoutClick">
     <!-- 左栏：正文。逐块渲染，块 key 是选区定位的唯一锚点（C8） -->
+    <AnnotationLinks ref="links" :tree="byId" :expanded="expanded" />
     <section class="doc-col">
       <div v-if="bodyEditable && !editing" class="doc-toolbar">
         <button type="button" class="edit-body-btn" @click="startEdit">编辑正文</button>
@@ -62,15 +63,16 @@
             @keydown="onAskKeydown"
           ></textarea>
           <div class="ask-actions">
-            <span class="ask-tip">Ctrl + Enter 提交 · Esc 取消</span>
+            <span class="ask-tip">Enter 发送 · Shift + Enter 换行 · Esc 取消</span>
             <button type="button" class="soft-btn" :disabled="busy" @click="cancelAsk">取消</button>
             <button type="button" class="solid-btn" :disabled="busy || !question.trim()" @click="submitAsk">
-              {{ busy ? '生成中…' : '提问' }}
+              {{ busy ? '生成中…' : '发送' }}
             </button>
           </div>
         </div>
       </Teleport>
 
+      <p v-if="busy" role="status"><i class="study-spinner"></i> 正在思考… {{ question }}</p>
       <p v-if="!groups.length" class="rail-empty">
         选中正文里的一句话，右侧会出现一段短解释。<br>
         也可以在解释里选中陌生词继续追问。
@@ -96,7 +98,11 @@
               :depth="0"
               @changed="load"
               @error="showNotice"
-            />
+            >
+              <template v-if="browser" #answer="{ annotation }">
+                <DocumentAnnotationAnswer :text="annotation.answer" :quotes="annotation.children.map(child=>child.quote)" />
+              </template>
+            </AnnotationCard>
           </template>
         </section>
       </div>
@@ -107,6 +113,11 @@
 </template>
 
 <script setup>
+import AnnotationLinks from './AnnotationLinks.vue'
+import DocumentAnnotationAnswer from './DocumentAnnotationAnswer.vue'
+const browser = typeof window !== 'undefined'
+const links = ref()
+import { askKey } from '../utils/askKey.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AnnotationCard from './AnnotationCard.vue'
 import { splitBlocks } from '../utils/markdown.js'
@@ -429,10 +440,7 @@ function onAskKeydown(e) {
     cancelAsk()
     return
   }
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault()
-    submitAsk()
-  }
+  askKey(e, submitAsk)
 }
 
 async function submitAsk() {
@@ -449,7 +457,7 @@ async function submitAsk() {
   }
   busy.value = true
   try {
-    await ask({
+    const created = await ask({
       targetType: props.targetType,
       targetId: String(props.targetId),
       blockKey: p.blockKey,
@@ -459,6 +467,8 @@ async function submitAsk() {
     })
     cancelAsk()
     await load()
+    await nextTick()
+    links.value?.focus(created.id)
   } catch (err) {
     if (err?.response?.status === 401) {
       emit('unauthorized')

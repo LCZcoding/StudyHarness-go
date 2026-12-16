@@ -1,4 +1,5 @@
 <template>
+  <div v-if="uploading || importing" class="import-overlay" role="status"><div><i class="study-spinner"></i>{{ importLabel }}<small>{{ importFile }}</small><small v-if="slow">文件仍在处理中，请保持页面打开。</small></div></div>
   <div class="page">
     <PageHeader
       eyebrow="MATERIALS · 资料库"
@@ -306,6 +307,9 @@ const documentError = ref('')
 const documentStatus = ref('')
 const documentLoading = ref(true)
 const importing = ref(false)
+const importFile = ref('')
+const slow = ref(false)
+const importLabel = ref('')
 
 const folders = ref([])
 const folderLoading = ref(true)
@@ -400,8 +404,15 @@ async function saveOrganizer() {
   if (action.file) {
     const folderId = value === 'root' ? undefined : value
     closeOrganizer()
-    if (action.type === 'study') await importDocument(action.file, folderId)
-    else await uploadChapters(action.file, folderId)
+    documentStatus.value = ''
+    importFile.value = action.file.name
+    importLabel.value = action.type === 'study' ? '正在上传并解析课件…' : '正在上传并整理章节…'
+    slow.value = false
+    const timer = setTimeout(() => { slow.value = true }, 8000)
+    try {
+      if (action.type === 'study') await importDocument(action.file, folderId)
+      else await uploadChapters(action.file, folderId)
+    } finally { clearTimeout(timer) }
     return
   }
   organizerBusy.value = true
@@ -523,6 +534,7 @@ async function importDocument(file, folderId) {
   try {
     const userId = currentUserId.value
     const doc = await importStudyDocument(file, folderId)
+    importLabel.value = '导入成功，正在打开课件…'
     if (doc.format === 'PDF' && userId) {
       await saveCachedDocument(userId, doc, file, () => currentUserId.value === userId).catch(() => {})
     }
@@ -676,6 +688,7 @@ async function uploadChapters(file, folderId) {
     }
     await load()
     revealFolder(folderId)
+    documentStatus.value = '已导入「' + file.name + '」'
   } catch (e) {
     if (redirectOn401(e, router, route)) return
     error.value = messageOf(e, '上传失败，请检查文件格式与大小')
@@ -776,6 +789,9 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 </script>
 
 <style scoped>
+.import-overlay {position:fixed;inset:0;background:#1115;z-index:1000;display:grid;place-items:center}
+.import-overlay div {background:var(--ui-surface);padding:32px;border-radius:18px;display:grid;justify-items:center;gap:12px;max-width:min(90vw,430px);overflow-wrap:anywhere}
+.import-overlay small {color:var(--ui-ink-soft)}
 /* 设计令牌：浅色底 + 黑主按钮 + DeepSeek 蓝强调（对齐 ChatGPT / DeepSeek 网页版） */
 .page {
   --bg: var(--ui-bg);

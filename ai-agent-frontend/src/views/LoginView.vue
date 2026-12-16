@@ -2,11 +2,22 @@
   <div class="login">
     <header class="topbar">
       <BackLink v-if="isRegister" @return="toggleMode" />
-      <span class="brand">Study Harness</span>
+      <span class="brand"><BrandMark /> StudyHarness</span>
       <ProjectLinks />
     </header>
 
-    <main class="card">
+    <main v-if="reset" class="card">
+      <h1>找回密码</h1>
+      <form @submit.prevent="recover">
+        <EmailCode purpose="reset"/>
+        <PasswordField name="password" label="新密码" autocomplete="new-password" placeholder="至少 6 个字符"/>
+        <PasswordField name="confirm" label="确认密码" autocomplete="new-password" placeholder="再输入一次"/>
+        <p role="alert">{{ error }}</p>
+        <button :disabled="loading">重置密码</button>
+      </form>
+      <button type="button" @click="reset=false;error=''">返回登录</button>
+    </main>
+    <main v-else class="card">
       <h1>{{ isRegister ? '注册' : '登录' }}</h1>
       <p class="sub">
         {{ isRegister ? '注册后自动登录，数据归属于这个新账号' : '登录后，会话与消息才会归属到你的账号' }}
@@ -15,12 +26,12 @@
       <!-- @submit.prevent：阻止表单默认的"整页刷新"提交，改由 submit() 接管 -->
       <form @submit.prevent="submit">
         <label class="field">
-          <span>用户名</span>
+          <span>{{ emailEnabled && !isRegister ? '用户名或邮箱':'用户名' }}</span>
           <input
             name="username" required
             type="text"
             autocomplete="username"
-            placeholder="请输入用户名"
+            :placeholder="emailEnabled && !isRegister ? '请输入用户名或邮箱' : '请输入用户名'"
           />
         </label>
 
@@ -29,6 +40,7 @@
         <PasswordField v-if="isRegister" name="confirm" label="确认密码"
                        autocomplete="new-password" placeholder="再输入一次密码" />
 
+        <EmailCode v-if="isRegister && emailEnabled" purpose="register"/>
         <div v-if="needsCaptcha" class="captcha">
           <label class="field">
             <span>图形验证码</span>
@@ -60,6 +72,7 @@
       </form>
       <RouterLink v-if="!isRegister" class="friends-link" to="/friends">浏览友链 ↗</RouterLink>
 
+      <p v-if="!isRegister && emailEnabled" class="switch"><a href="#" @click.prevent="reset=true;error=''">忘记密码？</a></p>
       <p class="switch">
         {{ isRegister ? '已有账号？' : '还没有账号？' }}
         <a href="#" @click.prevent="toggleMode">{{ isRegister ? '去登录' : '去注册' }}</a>
@@ -69,6 +82,10 @@
 </template>
 
 <script setup>
+import EmailCode from '../components/EmailCode.vue'
+import request from '../api/request.js'
+import { onMounted } from 'vue'
+import BrandMark from '../components/BrandMark.vue'
 import ProjectLinks from '../components/ProjectLinks.vue'
 import BackLink from '../components/BackLink.vue'
 import PasswordField from '../components/PasswordField.vue'
@@ -86,8 +103,24 @@ const error = ref('')
 const mode = ref('login')
 
 const isRegister = computed(() => mode.value === 'register')
+const reset=ref(false)
+const emailEnabled=ref(false)
+onMounted(async()=>{
+  try { emailEnabled.value=(await request.get('/auth/options')).emailEnabled } catch { /* 旧服务仍支持图形验证码 */ }
+})
+async function recover(e){
+  const {email,code,password,confirm}=Object.fromEntries(new FormData(e.currentTarget))
+  if(password!==confirm){error.value='两次输入的密码不一致';return}
+  loading.value=true
+  try {
+    await request.post('/auth/reset',{email,code,newPassword:password,purpose:'reset'})
+    reset.value=false
+    error.value='密码已重置，请重新登录'
+  } catch(e){error.value=e.response?.data?.message || '重置失败'}
+  finally { loading.value=false }
+}
 const loginNeedsCaptcha = ref(false)
-const needsCaptcha = computed(() => isRegister.value || loginNeedsCaptcha.value)
+const needsCaptcha = computed(() => isRegister.value ? !emailEnabled.value : loginNeedsCaptcha.value)
 const captcha = ref(null)
 const captchaLoading = ref(false)
 const captchaError = ref('')
@@ -156,7 +189,7 @@ async function submit(event) {
   try {
     // 注册成功也会建立会话。使用服务端确认的账号 ID 区分本机保存的模型 Key。
     const session = isRegister.value
-      ? await register(username, password, proof)
+      ? await register(username, password, emailEnabled.value ? {email:fields.get('email'),code:fields.get('code')} : proof)
       : await login(username, password, proof)
     setAuth({ ...session, username: session.username || username })
     // 原来写死 router.push('/')；改成回到"被打断前想去的地方"，没有就回首页
@@ -207,7 +240,8 @@ function safeRedirect(target) {
   padding: 18px 30px;
   color: var(--ink);
 }
-.brand {
+.brand :deep(svg) { width: 32px; height: 32px; }
+.brand { display:inline-flex; align-items:center; gap:8px;
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: 0.2px;

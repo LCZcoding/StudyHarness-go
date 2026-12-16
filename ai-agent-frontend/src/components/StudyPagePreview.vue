@@ -12,7 +12,7 @@
     <div v-if="canvas" ref="canvasHost" role="img" :aria-label="label"></div>
     <img v-else ref="image" :src="src" :alt="label" draggable="false" @load="updatePageRatio" />
     <StudyPageTextLayer
-      v-if="!selecting && textBoxes.length" :boxes="textBoxes" :text="pageText" :range="textRange"
+      v-if="!selecting && textBoxes.length" :boxes="textBoxes" :text="pageText" :range="textRange" :ranges="ranges" @pick="emit('pick', $event)"
       :disabled="textSelectionDisabled" @selection="emit('text-selection', $event)"
     />
     <div v-if="visibleRegion" class="region" :style="regionStyle" aria-hidden="true"></div>
@@ -33,10 +33,11 @@ const props = defineProps({
   region: { type: Object, default: null },
   textBoxes: { type: Array, default: () => [] },
   pageText: { type: String, default: '' },
+  ranges: Array,
   textRange: { type: Object, default: null },
   textSelectionDisabled: Boolean
 })
-const emit = defineEmits(['region', 'text-selection'])
+const emit = defineEmits(['region', 'text-selection', 'pick'])
 const drag = ref(null)
 const pageRatio = ref(1)
 const canvasHost = ref(null)

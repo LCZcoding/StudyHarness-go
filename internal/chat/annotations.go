@@ -176,6 +176,7 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 	default:
 		prompt = topAnnotationContext(text, input.Quote, input.Question)
 	}
+	system += " 行内公式用 $...$，独立公式用成对的 $$ 单独占行。等号置于公式内，估计量使用 LaTeX 的 \\hat 命令，不要将公式放进代码块。"
 	if !canAddAnnotation(w, ctx, s.app.DB, userID, input.TargetType, input.TargetID) {
 		return
 	}

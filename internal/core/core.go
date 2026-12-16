@@ -18,17 +18,23 @@ type handlers struct {
 	app     *platform.App
 	limits  authLimits
 	captcha *captchaChallenges
+	email   *emailService
 }
 
 // Register 注册账号、会话、笔记、健康检查和调用统计接口。
 func Register(api *gin.RouterGroup, app *platform.App) {
-	h := handlers{app: app, limits: newAuthLimits(), captcha: newCaptchaChallenges()}
+	h := handlers{app: app, limits: newAuthLimits(), captcha: newCaptchaChallenges(), email: newEmailService(app)}
 	platform.GET(api, "/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write([]byte("ok"))
 	})
 
 	auth := api.Group("/auth")
+	platform.GET(auth, "/options", h.profile)
+	platform.GET(auth, "/account", h.profile)
+	auth.PUT("/account", platform.HTTP(h.updateAccount))
+	auth.POST("/reset", platform.HTTP(h.updateAccount))
+	auth.POST("/email-code", platform.HTTP(h.sendCode))
 	auth.POST("/captcha", platform.HTTP(h.issueCaptcha))
 	platform.GET(auth, "/captcha/:id", h.captchaImage)
 	auth.POST("/login", platform.HTTP(h.login))
@@ -65,10 +71,11 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 }
 
 type credentials struct {
-	Username      string `json:"username"`
-	Password      string `json:"password"`
-	CaptchaID     string `json:"captchaId"`
-	CaptchaAnswer string `json:"captchaAnswer"`
+	Email, Code, Purpose, NewPassword string
+	Username                          string `json:"username"`
+	Password                          string `json:"password"`
+	CaptchaID                         string `json:"captchaId"`
+	CaptchaAnswer                     string `json:"captchaAnswer"`
 }
 
 func (h handlers) writeAccount(w http.ResponseWriter, status int, userID, username string) {
@@ -112,7 +119,7 @@ func (h handlers) login(w http.ResponseWriter, r *http.Request) {
 		platform.Error(w, http.StatusBadRequest, "不得为空")
 		return
 	}
-	if utf8.RuneCountInString(input.Username) > 50 || len(input.Password) > 72 {
+	if utf8.RuneCountInString(input.Username) > 254 || len(input.Password) > 72 {
 		platform.Error(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
@@ -127,8 +134,12 @@ func (h handlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var userID, hash string
-	err := h.app.DB.QueryRowContext(r.Context(),
-		"select id,password_hash from t_user where username = $1", input.Username).Scan(&userID, &hash)
+	var err error
+	if h.email.enabled() && normalizedEmail(input.Username) != "" {
+		err = h.app.DB.QueryRowContext(r.Context(), "SELECT id,password_hash,username FROM t_user WHERE username=$1 OR email=$2 ORDER BY (username=$1) DESC LIMIT 1", input.Username, account).Scan(&userID, &hash, &input.Username)
+	} else {
+		err = h.app.DB.QueryRowContext(r.Context(), "select id,password_hash from t_user where username = $1", input.Username).Scan(&userID, &hash)
+	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		platform.InternalError(w, err)
 		return
@@ -184,7 +195,16 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 		platform.Error(w, http.StatusBadRequest, "密码需 6~72 个字符，最多 72 字节")
 		return
 	}
-	if !h.verifyCaptcha(w, input, captchaRegister, ip) {
+	email := normalizedEmail(input.Email)
+	if h.email.enabled() {
+		if email == "" {
+			platform.Error(w, 400, "请输入有效邮箱")
+			return
+		}
+		if !h.email.verify(w, "register:"+email, input.Code) {
+			return
+		}
+	} else if !h.verifyCaptcha(w, input, captchaRegister, ip) {
 		return
 	}
 	if !h.limits.allowWork(w, now) {
@@ -196,10 +216,18 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var userID string
-	err = h.app.DB.QueryRowContext(r.Context(), `
+	if h.email.enabled() {
+		err = h.app.DB.QueryRowContext(r.Context(), "INSERT INTO t_user(username,password_hash,email) SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM t_user WHERE lower(username)=$3 OR email=lower($1)) ON CONFLICT DO NOTHING RETURNING id", strings.TrimSpace(input.Username), string(hash), email).Scan(&userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			platform.Error(w, 409, "用户名或邮箱已被占用")
+			return
+		}
+	} else {
+		err = h.app.DB.QueryRowContext(r.Context(), `
 		insert into t_user (username,password_hash) values ($1,$2)
 		on conflict (username) do nothing returning id`,
-		strings.TrimSpace(input.Username), string(hash)).Scan(&userID)
+			strings.TrimSpace(input.Username), string(hash)).Scan(&userID)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		platform.Error(w, http.StatusBadRequest, "用户名已被占用")
 		return

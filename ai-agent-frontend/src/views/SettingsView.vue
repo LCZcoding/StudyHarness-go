@@ -2,8 +2,9 @@
   <main class="settings">
     <header class="settings-header">
       <h1>设置</h1>
-      <p>管理当前账号的模型连接。</p>
+      <p>管理账户信息与模型连接。</p>
     </header>
+    <AccountSettings />
     <section class="panel" aria-labelledby="model-title">
       <div class="panel-heading">
         <div>
@@ -32,7 +33,7 @@
         />
         <p id="deepseek-key-help" class="help">
           {{ storageMode === 'session'
-            ? '你的 Key 会发送给 Study Harness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
+            ? '你的 Key 会发送给 StudyHarness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
             : 'Key 保存在当前浏览器，只发给 DeepSeek。费用计入你的 DeepSeek 账户。' }}
         </p>
         <div class="key-guidance">
@@ -91,6 +92,7 @@
 </template>
 
 <script setup>
+import AccountSettings from '../components/AccountSettings.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAISettings, removeDeepSeekKey, saveDeepSeekKey } from '../api/aiSettings.js'
