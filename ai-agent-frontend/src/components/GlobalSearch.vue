@@ -1,7 +1,7 @@
 <template>
   <button type="button" class="search-launch" title="全局搜索" aria-label="全局搜索" @click="open">
     <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
-    <span>搜索资料、批注和对话…</span>
+    <span>搜索<span>资料、批注和对话…</span></span>
   </button>
   <Teleport to="body">
     <dialog ref="dialog" aria-label="全局搜索" @close="stop">
@@ -113,6 +113,10 @@ function visit(row){
 .search-launch:is(:hover, :focus-visible) svg { color: var(--ui-accent); }
 @media (max-width: 760px) {
   .search-launch { height: 36px; gap: 7px; padding: 0 12px; font-size: 13px; }
+}
+@media (max-width: 460px) {
+  .search-launch { gap: 5px; padding: 0 8px; }
+  .search-launch span span { display: none; }
 }
 dialog {margin:10vh auto;width:min(92vw,620px);max-height:75vh;border:1px solid #8884;border-radius:20px;background:var(--ui-surface);color:var(--ui-ink);padding:20px}
 dialog::backdrop {background:#10142466}

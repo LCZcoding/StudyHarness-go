@@ -8,9 +8,12 @@
       <span v-if="folderName" class="crumb folder" :title="folderName">{{ folderName }}</span>
     </div>
     <GlobalSearch />
-    <RouterLink class="avatar" to="/settings" aria-label="账号信息" :title="currentUsername">
-      {{ Array.from(currentUsername || '我')[0].toUpperCase() }}
-    </RouterLink>
+    <div class="actions">
+      <ProjectLinks class="top-links" />
+      <RouterLink class="avatar" to="/settings" aria-label="账号信息" :title="currentUsername">
+        {{ Array.from(currentUsername || '我')[0].toUpperCase() }}
+      </RouterLink>
+    </div>
   </header>
 </template>
 
@@ -20,6 +23,7 @@ import { useRoute } from 'vue-router'
 import { currentUsername } from '../stores/auth.js'
 import { listMaterialFolders } from '../api/materialFolders.js'
 import BrandMark from './BrandMark.vue'
+import ProjectLinks from './ProjectLinks.vue'
 import GlobalSearch from './GlobalSearch.vue'
 
 const route = useRoute()
@@ -67,9 +71,14 @@ watch(folderId, async (id, _, onCleanup) => {
 .crumb { flex: none; color: var(--ui-ink-soft); font-size: 14px; white-space: nowrap; }
 .crumb::before { content: '/'; margin: 0 12px; opacity: .5; }
 .folder { flex: initial; overflow: hidden; text-overflow: ellipsis; color: var(--ui-ink); }
-.avatar {
+.actions {
+  display: flex;
+  align-items: center;
   justify-self: end;
-  margin-right: 20px;
+  gap: 20px;
+  padding: 0 20px 0 12px;
+}
+.avatar {
   width: 32px;
   height: 32px;
   color: light-dark(#3352b6, #c3cfff);
@@ -82,7 +91,8 @@ watch(folderId, async (id, _, onCleanup) => {
   .app-topbar { grid-template-columns: 1fr min(50vw, 100vw - 400px) 1fr; }
 }
 @media (max-width: 760px) {
-  .app-topbar { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
+  .app-topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .actions { padding: 0 8px; }
   .avatar { display: none; }
 }
 @media (max-width: 510px) {

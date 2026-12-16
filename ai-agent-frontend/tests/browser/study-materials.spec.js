@@ -911,7 +911,7 @@ test('目录加载期间的滚动优先于旧位置，折叠资料按需渲染',
   await expect.poll(position).toBe(300)
 })
 
-test('固定顶栏在资料库、阅读和聊天页提供唯一的全局搜索', async ({ page }) => {
+test('固定顶栏在资料库、阅读和聊天页提供唯一的搜索、GitHub 和意见反馈入口', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'a', name: '机器学习' }]
   state.documents = Array.from({ length: 20 }, (_, i) => ({ ...pdf, id: 'doc-' + i, folderId: 'a' }))
@@ -931,6 +931,17 @@ test('固定顶栏在资料库、阅读和聊天页提供唯一的全局搜索',
       await expect(page.locator('.app-topbar .folder')).toHaveText('机器学习')
     }
     const box = await launch.boundingBox()
+    const github = page.getByRole('link', { name: 'GitHub' })
+    const feedback = page.getByRole('button', { name: '意见反馈' })
+    await expect(github).toBeVisible()
+    await expect(feedback).toBeVisible()
+    const link = await github.boundingBox()
+    const button = await feedback.boundingBox()
+    const avatar = await page.locator('.app-topbar .avatar').boundingBox()
+    expect(link.x).toBeGreaterThan(box.x + box.width)
+    expect(button.x).toBeGreaterThan(link.x + link.width)
+    expect(button.x + button.width).toBeLessThan(avatar.x)
+    expect(button.y + button.height / 2).toBeCloseTo(box.y + box.height / 2, 0)
     expect(box.width).toBeGreaterThan(550)
     expect(box.x + box.width / 2).toBeCloseTo(680, 0)
     await launch.click()
@@ -940,7 +951,14 @@ test('固定顶栏在资料库、阅读和聊天页提供唯一的全局搜索',
   }
   await page.setViewportSize({ width: 375, height: 720 })
   const mobile = await launch.boundingBox()
-  expect(mobile.x + mobile.width).toBeLessThanOrEqual(375)
+  const top = page.locator('.app-topbar')
+  expect(mobile.x + mobile.width).toBeLessThanOrEqual((await top.getByText('GitHub').boundingBox()).x)
+  const feedback = top.getByRole('button', { name: '意见反馈' })
+  const icon = await feedback.boundingBox()
+  expect(icon.x + icon.width).toBeLessThanOrEqual(375)
+  await feedback.click()
+  await expect(page.getByRole('dialog', { name: '意见反馈' })).toBeVisible()
+  await page.getByRole('button', { name: '关闭' }).click()
   await launch.click()
   await expect(page.getByRole('searchbox')).toBeFocused()
 })
