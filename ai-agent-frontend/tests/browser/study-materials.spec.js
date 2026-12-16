@@ -954,8 +954,12 @@ test('固定顶栏在资料库、阅读和聊天页提供唯一的搜索、GitHu
   const top = page.locator('.app-topbar')
   expect(mobile.x + mobile.width).toBeLessThanOrEqual((await top.getByText('GitHub').boundingBox()).x)
   const feedback = top.getByRole('button', { name: '意见反馈' })
-  const icon = await feedback.boundingBox()
-  expect(icon.x + icon.width).toBeLessThanOrEqual(375)
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect(feedback.getByText('意见反馈')).toBeVisible()
+    const button = await feedback.boundingBox()
+    expect(button.x + button.width).toBeLessThanOrEqual(width)
+  }
   await feedback.click()
   await expect(page.getByRole('dialog', { name: '意见反馈' })).toBeVisible()
   await page.getByRole('button', { name: '关闭' }).click()

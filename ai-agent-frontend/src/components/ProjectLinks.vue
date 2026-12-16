@@ -36,10 +36,11 @@ async function copy() {
 }
 .project-links > :is(a, button) { min-height: 36px; }
 @media (max-width: 960px) {
-  .top-links { gap: 6px; }
-  .top-links > a svg, .top-links > button span { display: none; }
-  .top-links > button { width: 36px; justify-content: center; }
-  .top-links > button svg { width: 18px; height: 18px; }
+  .top-links { gap: 10px; }
+  .top-links > a svg, .top-links > button svg { display: none; }
+}
+@media (max-width: 360px) {
+  .top-links > :is(a, button) { font-size: 12px; }
 }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 button { color: inherit; padding: 0; }

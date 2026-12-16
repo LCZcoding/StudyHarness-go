@@ -101,4 +101,9 @@ watch(folderId, async (id, _, onCleanup) => {
   .brand { font-size: 14px; gap: 6px; }
   .symbol { width: 28px; height: 28px; }
 }
+@media (max-width: 360px) {
+  .identity { padding: 0 6px; }
+  .brand { gap: 4px; font-size: 13px; }
+  .actions { padding: 0 6px; }
+}
 </style>
