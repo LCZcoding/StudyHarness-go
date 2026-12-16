@@ -27,6 +27,8 @@ const notePrompt = `你是一位技术笔记撰写者。用户给出一个问题
 - 不确定的内容明确写「不确定」，不伪造文档、链接、版本号。
 `
 
+const annotationMath = `行内公式用 $...$，独立公式用成对的 $$ 单独占行。等号置于公式内，估计量使用 LaTeX 的 \hat 命令，不要将公式放进代码块。`
+
 const annotationPrompt = `你是嵌在笔记右侧的批注助手。用户选中了正文里的一句话并提了一个问题。
 
 输出要求（必须严格遵守）：
@@ -35,7 +37,7 @@ const annotationPrompt = `你是嵌在笔记右侧的批注助手。用户选中
 - 只解释选中片段在原文中的意思，严格保留原文的条件、数值和范围，不作额外推断。
 - 用最少的术语；必须出现术语时，顺带用半句话解释它。
 - 不确定就说不确定，不编造事实。
-`
+` + annotationMath
 
 const childAnnotationPrompt = `你是嵌在笔记右侧的批注助手。用户正在读上一条批注的解释，又选中了其中一个陌生词继续追问。
 
@@ -45,7 +47,7 @@ const childAnnotationPrompt = `你是嵌在笔记右侧的批注助手。用户�
 - 必须结合「正文原句」和「前文解释」的语境来解释这个词，不要泛泛给百科定义。
 - 不要重复前文解释已经说过的内容。
 - 不确定就说不确定。
-`
+` + annotationMath
 
 func topAnnotationContext(fullText, quote, question string) string {
 	// 开头与选区窗口有交集时，合并为一段连续原文。
