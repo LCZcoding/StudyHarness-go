@@ -1,5 +1,6 @@
 <template>
   <div class="shell">
+    <AppTopBar />
     <NavRail />
     <div class="shell-body">
       <div v-if="target" class="navigation">
@@ -14,6 +15,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BackLink from './BackLink.vue'
+import AppTopBar from './AppTopBar.vue'
 import NavRail from './NavRail.vue'
 
 const route = useRoute()
@@ -30,10 +32,9 @@ const target = computed(() => {
   switch (route.name) {
     case 'guide':
     case 'guide-conversation':
-      return null
     case 'materials':
-      return 'folder' in route.query ? '/materials' : '/guide'
     case 'study-document':
+      return null
     case 'section-read':
       return { name: 'materials', query: { folder: route.query.folder } }
     case 'quiz':
@@ -47,17 +48,21 @@ const target = computed(() => {
 </script>
 
 <style scoped>
-/* 只有登录后的页面走这套布局：左侧 68px 图标栏 + 右侧页面自己滚 */
 .shell {
   height: 100%;
-  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   background: var(--ui-bg);
 }
 .shell-body {
   display: flex;
   flex-direction: column;
 }
-.navigation { padding: 6px 16px 0; }
+.view { overflow: auto; }
+.navigation { flex: none; padding: 6px 16px 0; }
 .shell-body, .view {
   flex: 1;
   min-width: 0;

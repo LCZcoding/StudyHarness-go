@@ -50,7 +50,7 @@
       @sent="onSent"
     >
       <template #composer-extra>
-        <RouterLink v-if="aiSettings?.requiresKey && !aiSettings.configured" :to="{ name: 'settings' }" class="key-link">
+        <RouterLink v-if="aiSettings?.requiresKey && !aiSettings.configured" :to="{ name: 'settings', query: { tab: 'key' } }" class="key-link">
           配置 Key
         </RouterLink>
         <!-- 本轮开关：关 = 纯模型回答；开 = 检索本人资料 / 允许联网搜索与抓取。

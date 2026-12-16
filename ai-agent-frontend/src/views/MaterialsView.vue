@@ -1,15 +1,11 @@
 <template>
   <div v-if="uploading || importing" class="import-overlay" role="status"><div><i class="study-spinner"></i>{{ importLabel }}<small>{{ importFile }}</small><small v-if="slow">文件仍在处理中，请保持页面打开。</small></div></div>
   <div class="page">
-    <PageHeader
-      eyebrow="MATERIALS · 资料库"
-      title="学习资料"
-      subtitle="按课程或主题整理讲义、PDF 和 PPT。"
-    >
-      <template #title-extra>
-        <span class="reading-label">资料阅读与AI批注</span>
-      </template>
-      <template #actions>
+    <header class="library-header">
+      <BackLink :to="'folder' in $route.query ? '/materials' : '/guide'" />
+      <h1>学习资料</h1>
+      <p>按课程或主题整理讲义、PDF 和 PPT。</p>
+      <div class="top-actions">
         <button
           type="button" class="btn ghost" :disabled="importing || !canAddMaterial"
           :title="'支持 .pdf、.ppt、.pptx，最多 ' + maxStudyDocumentMB + ' MB / 200 页'"
@@ -21,10 +17,10 @@
           {{ uploading ? '处理中…' : '上传md或txt' }}
         </button>
         <button type="button" class="btn primary" :disabled="!canAddMaterial" @click="openPaste">粘贴文本</button>
-      </template>
-    </PageHeader>
+      </div>
+    </header>
 
-    <main ref="contentPane" class="content">
+    <main ref="contentPane" class="content" @scroll.passive.once="hasScrolled = true">
       <div class="inner">
         <div v-if="error" class="banner">{{ error }}</div>
         <div v-if="documentError" class="banner" role="alert">{{ documentError }}</div>
@@ -36,7 +32,7 @@
             <button class="btn ghost sm" :disabled="folderLoading" @click="editFolder()">＋ 新建文件夹</button>
           </div>
           <details v-for="group in directory" :key="group.id" class="branch" :data-folder="group.id"
-            :open="expanded(group.id)" @toggle="remember(group.id, $event)">
+            :open="group.open" @toggle="remember(group.id, $event)">
             <summary>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
               {{ group.name }}
@@ -46,7 +42,7 @@
                 @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
             </summary>
 
-            <section v-if="group.pages.length" class="doc imported">
+            <section v-if="group.open && group.pages.length" class="doc imported">
               <ul class="sections">
                 <li v-for="doc in group.pages" :key="doc.id" class="section imported-row">
                   <span class="format">{{ doc.format }}</span>
@@ -74,7 +70,7 @@
             </section>
 
             <p v-if="!group.pages.length && !group.texts.length" class="no-files">暂无资料</p>
-            <section v-for="doc in group.texts" :key="doc.documentId || doc.docTitle" class="doc">
+            <section v-for="doc in group.open ? group.texts : []" :key="doc.documentId || doc.docTitle" class="doc">
               <header class="doc-head">
                 <div class="doc-text">
                   <h2 class="doc-title">{{ doc.docTitle }}</h2>
@@ -271,7 +267,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import MoreMenu from '../components/MoreMenu.vue'
-import PageHeader from '../components/PageHeader.vue'
+import BackLink from '../components/BackLink.vue'
 import DocumentCacheManager from '../components/DocumentCacheManager.vue'
 import { listDocuments, createItem, uploadItem, moveKnowledgeDocument, deleteKnowledgeDocument } from '../api/knowledge.js'
 import {
@@ -318,21 +314,32 @@ const canAddMaterial = computed(() => !folderLoading.value && !folderError.value
 const sortedFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
-const directory = computed(() => [...sortedFolders.value, null].map(folder => ({
-  folder,
-  id: folder?.id || 'root',
-  name: folder?.name || '未分类',
-  pages: studyDocuments.value.filter(d => (d.folderId || null) === (folder?.id || null)),
-  texts: docs.value.filter(d => (d.folderId || null) === (folder?.id || null))
-})))
+const groupedDocuments = computed(() => {
+  const groups = new Map()
+  for (const folder of [...sortedFolders.value, null]) {
+    const id = folder?.id || 'root'
+    groups.set(id, { folder, id, name: folder?.name || '未分类', pages: [], texts: [] })
+  }
+  for (const doc of studyDocuments.value) groups.get(doc.folderId || 'root')?.pages.push(doc)
+  for (const doc of docs.value) groups.get(doc.folderId || 'root')?.texts.push(doc)
+  return [...groups.values()]
+})
 
-function expanded(id) {
+const toggled = ref(new Map())
+const directory = computed(() => groupedDocuments.value.map(group => ({
+  ...group, open: expanded(group.id, group.pages.length + group.texts.length)
+})))
+watch(() => route.query.folder, id => {
+  if (id) toggled.value.delete(id)
+})
+function expanded(id, count = 0) {
+  if (toggled.value.has(id)) return toggled.value.get(id)
   if (route.query.folder === id) return true
   try {
     const saved = sessionStorage.getItem(scrollKey('expand:' + id))
     if (saved !== null) return saved === 'true'
   } catch { /* 浏览器禁用存储 */ }
-  return id === 'tree' || (id === 'root' && directory.value.some(g => !g.folder && (g.pages.length || g.texts.length)))
+  return id === 'tree' || (id === 'root' && count > 0)
 }
 function revealFolder(folderId) {
   const tree = contentPane.value?.querySelector('.directory')
@@ -342,6 +349,7 @@ function revealFolder(folderId) {
   if (branch) branch.open = true
 }
 function remember(id, event) {
+  toggled.value.set(id, event.target.open)
   try { sessionStorage.setItem(scrollKey('expand:' + id), String(event.target.open)) } catch { /* 可选偏好 */ }
 }
 
@@ -753,6 +761,7 @@ const percentOf = (doc) =>
 const formatChars = (chars) => `${Number(chars || 0).toLocaleString('zh-CN')} 字`
 
 const contentPane = ref(null)
+const hasScrolled = ref(false)
 function scrollKey(path) {
   return 'materials-scroll:' + currentUserId.value + ':' + path
 }
@@ -774,7 +783,8 @@ watch(() => route.fullPath, restorePosition, { flush: 'post' })
 onMounted(async () => {
   await Promise.all([load(), loadStudyDocuments(), loadFolders()])
   await nextTick()
-  restorePosition()
+  // 先到的列表可能已可滚动，慢请求完成时不要拉回用户刚刚离开的位置。
+  if (!hasScrolled.value && contentPane.value?.scrollTop === 0) restorePosition()
 })
 let stopDocumentEvents
 onMounted(() => {
@@ -821,9 +831,24 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   margin: 0 auto;
   padding: 28px 32px 72px;
 }
-.page :deep(.top-actions) {
-  max-width: 100%;
+.library-header, .top-actions {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 10px;
+}
+.library-header { padding: 18px 24px 18px 14px; min-height: 82px; border-bottom: 1px solid var(--line); }
+.library-header h1 { margin: 0; font-size: 22px; }
+.library-header p { margin: 0; color: var(--ink-soft); font-size: 13px; }
+.top-actions { margin-left: auto; }
+@media (max-width: 960px) {
+  .library-header p { display: none; }
+}
+@media (max-width: 680px) {
+  .library-header { padding: 8px; gap: 4px; }
+  .library-header h1 { font-size: 18px; }
+  .top-actions { margin-left: 0; gap: 4px; }
+  .top-actions .btn { padding: 7px; font-size: 12px; }
 }
 .imported-row .format {
   flex: none;
@@ -943,14 +968,6 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .imported-row .section-actions > * { position: relative; z-index: 1; }
 .branch .doc { margin: 18px 0 0 18px; }
 .branch .imported-row { padding-block: 12px; align-items: center; }
-.reading-label {
-  display: inline-block;
-  margin-left: 12px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: normal;
-}
 .branch .imported { border-top: 1px solid var(--line); }
 .branch .doc-title, .no-files { color: var(--ink-soft); font-size: 13px; }
 @media (max-width: 620px) {

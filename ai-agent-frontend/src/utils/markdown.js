@@ -5,7 +5,7 @@ import katex from 'katex'
 // 对话区是聊天场景：GFM（表格、删除线、任务列表）够用，breaks 让单个换行也成段落
 marked.setOptions({ gfm: true, breaks: true })
 
-export function mathRules(output = 'htmlAndMathml') {
+export function mathRules(output = 'htmlAndMathml', recoverAnswer = false) {
   function mathHTML(token, displayMode) {
     return katex.renderToString(token.expression, {
       displayMode, output,
@@ -36,8 +36,21 @@ export function mathRules(output = 'htmlAndMathml') {
           if (match?.[1].trim()) {
             return { type: 'displayMath', raw: match[0], expression: match[1].trim() }
           }
+          // Older saved answers may end inside a display block. Only recover an
+          // isolated final formula, never swallow following paragraphs or code.
+          if (!recoverAnswer) return
+          const tail = /^ {0,3}(\$\$|\\\[)[ \t]*\n?([^]*?)\s*$/.exec(source)
+          if (!tail || /\$\$|\\\]|\n\s*\n|[^\x00-\x7f]|[<>]/.test(tail[2])) return
+          return { type: 'displayMath', raw: source, expression: tail[2].trim(), unclosed: true }
         },
-        renderer: (token) => '<div class="math-block">' + mathHTML(token, true) + '</div>'
+        renderer(token) {
+          const html = mathHTML(token, true)
+          if (token.unclosed && (!token.expression || /[=+\-*/^_]$/.test(token.expression) || html.includes('class="katex-error"'))) {
+            return '<div class="math-incomplete"><code>' + token.expression.replaceAll('&', '&amp;') +
+              '</code><small>公式不完整，可编辑批注补全或重新提问。</small></div>'
+          }
+          return '<div class="math-block">' + html + '</div>'
+        }
       },
       {
         name: 'inlineMath',
@@ -57,7 +70,7 @@ export function mathRules(output = 'htmlAndMathml') {
   }
 }
 marked.use(mathRules())
-export const answerMarkdown = new Marked({ gfm:true, breaks:true }, mathRules('mathml'))
+export const answerMarkdown = new Marked({ gfm:true, breaks:true }, mathRules('mathml', true))
 
 // 浏览器里 dompurify 直接给出实例；Node 环境（跑 TC-01 / TC-02 脚本时）导出的只是 factory，
 // 没有 DOM 就没有 sanitize 能力。这里只在有实例时注册 hook，纯分块逻辑在 Node 里照常可测。

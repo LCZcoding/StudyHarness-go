@@ -1,11 +1,63 @@
 package core
 
 import (
-	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"database/sql"
+	"fmt"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/LCZcoding/StudyHarness-go/internal/platform"
+	"golang.org/x/crypto/bcrypt"
 )
+
+func TestEmailResetWithPostgres(t *testing.T) {
+	dsn := os.Getenv("STUDYHARNESS_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("STUDYHARNESS_TEST_DATABASE_URL is unset")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TEMP TABLE t_user(id text, email text, password_hash text);
+		INSERT INTO t_user VALUES ('reader', 'reader@example.com', 'old')`); err != nil {
+		t.Fatal(err)
+	}
+	app := &platform.App{DB: db, SMTPUser: "test", SMTPPassword: "unused"}
+	h := handlers{app: app, email: newEmailService(app), limits: newAuthLimits()}
+	h.email.codes["reset:reader@example.com:reader"] = emailChallenge{"123456", time.Now().Add(time.Minute), 5}
+	login := httptest.NewRecorder()
+	app.SignIn(login, httptest.NewRequest("POST", "/api/auth/login", nil), "reader")
+	session := httptest.NewRequest("GET", "/api/auth/session", nil)
+	session.AddCookie(login.Result().Cookies()[0])
+	reset := func(password string, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"email":"reader@example.com","purpose":"reset","code":"123456","newPassword":%q}`, password)
+		w := httptest.NewRecorder()
+		h.updateAccount(w, httptest.NewRequest("POST", "/api/auth/reset", strings.NewReader(body)))
+		if w.Code != status {
+			t.Fatalf("got %d, want %d: %s", w.Code, status, w.Body)
+		}
+	}
+	reset("short", 400)
+	if app.UserID(session) != "reader" {
+		t.Fatal("invalid password revoked the session")
+	}
+	reset("valid-password", 204)
+	reset("other-password", 400)
+	var hash string
+	if err := db.QueryRow("SELECT password_hash FROM t_user WHERE id='reader'").Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte("valid-password")) != nil || app.UserID(session) != "" {
+		t.Fatal("password reset or session invalidation failed")
+	}
+}
 
 func TestEmailChallengeScopeAndExpiry(t *testing.T) {
 	s := newEmailService(&platform.App{})

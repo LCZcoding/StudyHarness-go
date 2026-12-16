@@ -1,11 +1,25 @@
 <template>
-  <main class="settings">
+  <main class="settings" ref="settings">
     <header class="settings-header">
       <h1>设置</h1>
-      <p>管理账户信息与模型连接。</p>
+      <nav aria-label="设置分类" :class="{ 'show-key': showKey }">
+        <RouterLink to="/settings" custom v-slot="{ href, navigate }">
+          <a :href="href" :aria-current="showKey ? null : 'page'" @click="navigate">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>账号设置
+          </a>
+        </RouterLink>
+        <RouterLink to="/settings?tab=key" custom v-slot="{ href, navigate }">
+          <a :href="href" :aria-current="showKey ? 'page' : null" @click="navigate">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-3h3z"/><circle cx="16" cy="8" r="1"/></svg>API Key 管理
+          </a>
+        </RouterLink>
+      </nav>
     </header>
-    <AccountSettings />
-    <section class="panel" aria-labelledby="model-title">
+    <div v-show="!showKey" class="tab-content">
+      <AccountSettings />
+      <SiteActivity />
+    </div>
+    <section v-show="showKey" class="tab-content panel" aria-labelledby="model-title">
       <div class="panel-heading">
         <div>
           <h2 id="model-title">DeepSeek API Key</h2>
@@ -36,13 +50,6 @@
             ? '你的 Key 会发送给 StudyHarness 后端，只保存在当前登录会话的内存中。后端使用它调用 DeepSeek，费用计入你的 DeepSeek 账户。'
             : 'Key 保存在当前浏览器，只发给 DeepSeek。费用计入你的 DeepSeek 账户。' }}
         </p>
-        <div class="key-guidance">
-          <a href="https://note.sichenai.cc/faq/get-api-key" target="_blank" rel="noopener noreferrer">查看 API Key 图文申请教程 ↗</a>
-          <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">前往 DeepSeek 开放平台 ↗</a>
-          <p id="deepseek-key-disclaimer" class="help">
-            <strong>免责声明。</strong> 请妥善保管自己的 API Key，按需小额充值，避免保留过高余额。模型调用费用由你的 DeepSeek 账户承担。如怀疑 Key 泄露，请立即到 DeepSeek 平台撤销并更换。
-          </p>
-        </div>
         <p v-if="configuration.expiresAt" class="help">本机 Key 将于 {{ new Date(configuration.expiresAt).toLocaleString() }} 过期。</p>
         <p v-if="!securePage" class="error" role="status">请通过 HTTPS 打开本页后再填写 Key。</p>
         <fieldset class="storage" :disabled="busy || !securePage">
@@ -86,8 +93,15 @@
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <button v-if="!loading && !configuration && error" type="button" @click="load()">重新加载</button>
+      <div v-if="configuration?.requiresKey" class="key-guidance">
+        <a href="https://note.sichenai.cc/faq/get-api-key" target="_blank" rel="noopener noreferrer">查看 API Key 图文申请教程 ↗</a>
+        <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">前往 DeepSeek 开放平台 ↗</a>
+        <details>
+          <summary>使用说明与免责声明</summary>
+          <p id="deepseek-key-disclaimer" class="help">请妥善保管自己的 API Key，按需小额充值，避免保留过高余额。模型调用费用由你的 DeepSeek 账户承担。如怀疑 Key 泄露，请立即到 DeepSeek 平台撤销并更换。</p>
+        </details>
+      </div>
     </section>
-    <SiteActivity />
   </main>
 </template>
 
@@ -101,6 +115,12 @@ import SiteActivity from '../components/SiteActivity.vue'
 
 const router = useRouter()
 const route = useRoute()
+const settings = ref(null)
+const showKey = computed(() => route.query.tab === 'key')
+watch(showKey, () => {
+  settings.value?.scrollIntoView({ block: 'start' })
+  confirmRemove.value = false
+}, { flush: 'post' })
 const configuration = ref(null)
 const loading = ref(true)
 const draft = ref('')
@@ -200,19 +220,40 @@ onUnmounted(() => {
 
 <style scoped>
 .settings {
-  width: min(100%, 740px);
-  padding: clamp(24px, 5vw, 64px);
+  width: min(100%, 760px);
+  padding: 0 clamp(15px, 4vw, 38px) 36px;
   margin-inline: auto;
 }
 .settings-header {
-  padding-bottom: 22px;
-  border-bottom: 1px solid light-dark(#e4e4e2, #262932);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ui-bg);
+  padding-top: clamp(12px, 4vh, 40px);
+  border-bottom: 1px solid var(--line);
 }
+nav { display: flex; margin-top: 14px; position: relative; width: min(100%, 280px); }
+nav a {
+  width: 50%; display: flex; justify-content: center; align-items: center; gap: 8px;
+  padding-block: 14px; font-size: 14px; font-weight: 500; color: var(--ui-ink-soft); text-decoration: none;
+}
+nav svg { width: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+nav a:hover, nav [aria-current] { color: var(--ui-ink); }
+nav [aria-current] { font-weight: 650; }
+nav [aria-current] svg { color: var(--ui-accent); }
+nav::after { content: ''; position: absolute; bottom: -1px; width: 50%; height: 2px; background: var(--ui-accent); }
+nav.show-key::after { transform: translateX(100%); }
+@media (prefers-reduced-motion: no-preference) {
+  nav::after { transition: transform .18s ease-out; }
+  .tab-content { animation: appear .16s ease-out; }
+  @keyframes appear { from { opacity: .45; } }
+}
+@media (max-height: 480px) { .settings-header { position: static; } }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(25px, 5vw, 34px); }
 h2 { font-size: 18px; }
 p { font-size: 14px; line-height: 1.6; color: light-dark(#57575e, #b8bfcc); }
-.settings-header p { margin-top: 6px; }
+fieldset, .form { min-width: 0; }
 .panel {
   margin-top: 24px;
   padding: clamp(16px, 4vw, 28px);
@@ -237,14 +278,18 @@ label { font-size: 14px; font-weight: 600; }
   width: 100%;
   padding: 10px 11px;
   border: 1px solid light-dark(#c7c7ca, #404550);
-  border-radius: 6px;
+  border-radius: 10px;
   color: light-dark(#191919, #e8e9ee);
   background: var(--ui-surface);
   font: 14px/1.4 ui-monospace, monospace;
 }
 .help { font-size: 13px; }
-.key-guidance { display: grid; gap: 6px; padding: 11px 14px; border: 1px solid light-dark(#e7e2d8, #404550); border-radius: 8px; background: light-dark(#faf8f3, #373028); }
-.key-guidance a { justify-self: start; font-size: 13px; font-weight: 600; color: light-dark(#344b82, #91b7ff); }
+.key-guidance { display:flex; flex-wrap:wrap; gap:12px 20px; margin-top:22px; border-top:1px solid var(--line); padding-top:18px; font-size:13px; }
+.key-guidance a { color:var(--ui-accent); text-decoration:none; }
+.key-guidance a:hover { text-decoration:underline; }
+.key-guidance details { width:100%; color:var(--ui-ink-soft); }
+.key-guidance summary { cursor:pointer; }
+.key-guidance p { margin-top:8px; }
 .storage {
   display: grid;
   gap: 12px;
@@ -260,7 +305,7 @@ legend { margin-bottom: 7px; font-size: 14px; font-weight: 600; }
 button {
   padding: 8px 13px;
   border: 1px solid light-dark(#c7c7ca, #404550);
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--ui-surface);
   color: light-dark(#191919, #e8e9ee);
   font: inherit;

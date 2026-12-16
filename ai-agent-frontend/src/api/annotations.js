@@ -65,7 +65,7 @@ export const ask = (payload, image) => {
  * #6 手工编辑批注答案
  * PATCH /api/annotations/{id}  body: { answer }
  * 成功：200 更新后的那条（edited=true）
- * 失败：400（只允许提交 answer 字段 / 空值 / 超 2000 字）/ 401 / 403
+ * 失败：400（只允许提交 answer 字段 / 空值 / 超 16000 字）/ 401 / 403
  *
  * 后端要求请求体「恰好一个 answer 字符串键」，所以这里只发 answer，
  * 不把 question / quote 一起带过去（多传会被 400 拒）。

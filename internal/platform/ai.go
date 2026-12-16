@@ -67,6 +67,7 @@ type Request struct {
 }
 
 type Response struct {
+	LengthLimited    bool
 	Text             string
 	Streamed         bool
 	FirstToken       *time.Duration
@@ -193,6 +194,7 @@ func (c *Client) chat(ctx context.Context, req Request, onText func(string) erro
 				err = errors.New("model response has no choices")
 			default:
 				reply = payload.Choices[0].Message
+				result.LengthLimited = payload.Choices[0].FinishReason == "length"
 				addUsage(&result.PromptTokens, payload.Usage.Prompt)
 				addUsage(&result.CompletionTokens, payload.Usage.Completion)
 			}

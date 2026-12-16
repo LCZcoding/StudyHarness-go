@@ -44,6 +44,8 @@ const html = computed(() => {
 
 <style scoped>
 .document-answer { white-space: normal; }
+.document-answer :deep(.math-incomplete) { margin: .5em 0; overflow-wrap: anywhere; }
+.document-answer :deep(.math-incomplete small) { display: block; color: var(--ui-ink-soft); }
 .document-answer :deep(p) { margin: 0 0 0.65em; }
 .document-answer :deep(p:last-child) { margin-bottom: 0; }
 .document-answer :deep(.quote-hit) { background: light-dark(#f4d693, #624b29); color: inherit; }
