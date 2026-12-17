@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { currentUserId } from '../stores/auth.js'
 import './libraryDrag.css'
 
@@ -31,46 +31,16 @@ function useOrder(name, items, keyOf, report) {
   return { ordered, insert }
 }
 
-function showCard(event, kind, title) {
-  const card = document.createElement('div')
-  card.className = 'library-drag-card'
-  card.setAttribute('aria-hidden', 'true')
-  const badge = document.createElement('span')
-  badge.textContent = kind
-  const label = document.createElement('strong')
-  label.textContent = title
-  card.append(badge, label)
-  document.body.append(card)
-  // Keep the native drop behavior, replacing the browser's screenshot of the whole row.
-  event.dataTransfer.setDragImage(document.createElement('canvas'), 0, 0)
-  function follow(e) {
-    const x = Math.max(4, Math.min(e.clientX + 14, window.innerWidth - card.offsetWidth - 8))
-    const y = e.clientY + card.offsetHeight + 20 < window.innerHeight
-      ? e.clientY + 12 : e.clientY - card.offsetHeight - 12
-    card.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
-  }
-  follow(event)
-  document.addEventListener('dragover', follow, true)
-  return () => {
-    document.removeEventListener('dragover', follow, true)
-    card.remove()
-  }
-}
-
-export function useLibraryDrag(name, items, keyOf, move, report, disabled, folders, describe) {
+export function useLibraryDrag(name, items, keyOf, move, report, disabled, folders) {
   const itemOrder = useOrder(name, items, keyOf, report)
   const folderOrder = useOrder(name + '-folders', folders, folder => folder.id, report)
   const source = shallowRef(null)
   const busy = ref(false)
   const indicator = ref('')
-  let hideCard
   function clear() {
-    hideCard?.()
-    hideCard = null
     source.value = null
     indicator.value = ''
   }
-  onUnmounted(clear)
   watch(currentUserId, clear)
 
   async function drop(target, folder, after) {
@@ -135,7 +105,6 @@ export function useLibraryDrag(name, items, keyOf, move, report, disabled, folde
         source.value = { item, isFolder }
         event.dataTransfer.effectAllowed = 'move'
         event.dataTransfer.setData('text/plain', String(isFolder ? item.id : keyOf(item)))
-        hideCard = showCard(event, ...(isFolder ? ['文件夹', item.name] : describe(item)))
       },
       onDragend: clear
     }

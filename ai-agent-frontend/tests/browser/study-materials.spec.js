@@ -1036,7 +1036,7 @@ test('笔记拖拽排序与移动到文件夹', async ({ page }) => {
 })
 
 for (const library of ['materials', 'notes']) {
-  test(library + ' 文件夹拖动显示卡片并保存顺序', async ({ page }) => {
+  test(library + ' 文件夹拖动不叠加卡片并保存顺序', async ({ page }) => {
     const state = await stubSite(page)
     const materials = library === 'materials'
     const folders = ['机器学习', '马原', '英语'].map((name, i) => ({ name, id: materials ? String(i + 1) : i + 1 }))
@@ -1053,12 +1053,9 @@ for (const library of ['materials', 'notes']) {
     await last.locator('.library-grip').hover()
     await page.mouse.down()
     await page.mouse.move(target.x + 36, target.y + 5, { steps: 12 })
-    const card = page.locator('.library-drag-card')
-    await expect(card).toBeVisible()
-    await expect(card).toContainText(name)
     await expect(first).toHaveAttribute('data-drop', 'before')
+    await expect(page.locator('.library-drag-card')).toHaveCount(0)
     await page.mouse.up()
-    await expect(card).toHaveCount(0)
     await expect(first).toContainText(name)
     await page.reload()
     await expect(first).toContainText(name)
