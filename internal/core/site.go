@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
@@ -20,6 +21,10 @@ func (h handlers) friendLinks(w http.ResponseWriter, _ *http.Request) {
 	links := []link{}
 	if h.app.FriendURL != "" {
 		links = append(links, link{h.app.FriendName, h.app.FriendURL})
+	}
+	const coursesURL = "https://henu.hodaru.com/courses/"
+	if strings.TrimSuffix(h.app.FriendURL, "/") != strings.TrimSuffix(coursesURL, "/") {
+		links = append(links, link{"河南大学计算机课程资源导航", coursesURL})
 	}
 	platform.JSON(w, http.StatusOK, links)
 }

@@ -110,7 +110,7 @@ StudyHarness 和图片 MCP 启动时都会读取当前工作目录下的 `.env`�
 - 在章节资料的文档标题旁可以删除整份资料。确认后，该文档的章节、批注、关联题目、作答、求助、复习排期和向量索引会一起清理。
 - Markdown 正文可以用 `$…$` 或 `\(…\)` 写行内公式，用独立的 `$$…$$` 或 `\[…\]` 写块公式。
 - `STUDY_ANALYTICS_ADMIN` 填写已有账号名后启用 UV/PV。该账号可在设置页查看最近 7 天或 30 天的统计。UV 按浏览器随机标识去重，PV 在访问站点页面时记录。统计按北京时间计算，首次启用后开始记录。使用 `STUDY_INIT_DB=false` 的部署需先执行 [db/site-analytics.sql](db/site-analytics.sql)。
-- 首页友链默认指向 [Notes 学习笔记站](https://www.bitfoundrynest.xyz/notes)，可用 `STUDY_FRIEND_URL` 和 `STUDY_FRIEND_NAME` 更换。
+- 友链页默认展示 [Notes 学习笔记站](https://www.bitfoundrynest.xyz/notes) 和 [河南大学计算机课程资源导航](https://henu.hodaru.com/courses/)。可用 `STUDY_FRIEND_URL` 和 `STUDY_FRIEND_NAME` 更换第一条友链。
 
 ### 图片 MCP 与 LiManus
 
