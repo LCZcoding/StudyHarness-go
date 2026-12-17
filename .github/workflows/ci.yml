@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      revision:
+        description: Commit selected for this release
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,6 +25,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -48,6 +55,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -70,6 +79,8 @@ jobs:
         working-directory: ai-agent-frontend
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
