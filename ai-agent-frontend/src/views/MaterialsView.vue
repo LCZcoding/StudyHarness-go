@@ -33,22 +33,23 @@
           </div>
           <details v-for="group in directory" :key="group.id" class="branch" :data-folder="group.id"
             :open="group.open" @toggle="remember(group.id, $event)">
-            <summary>
+            <summary v-bind="folderAttrs(group.folder?.id ?? null)">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
               {{ group.name }}
-              <small>{{ group.pages.length + group.texts.length }} 份</small>
+              <small>{{ group.items.length }} 份</small>
               <button v-if="group.folder" type="button" class="rename-folder"
                 :aria-label="`重命名此文件夹，${group.name}`"
                 @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
             </summary>
 
-            <section v-if="group.open && group.pages.length" class="doc imported">
-              <ul class="sections">
-                <li v-for="doc in group.pages" :key="doc.id" class="section imported-row">
+            <p v-if="!group.items.length" class="no-files" v-bind="folderAttrs(group.folder?.id ?? null)">暂无资料</p>
+            <template v-for="doc in group.open ? group.items : []" :key="materialKey(doc)">
+              <div v-if="doc.id" class="section imported-row"
+                v-bind="rowAttrs(doc, group.folder?.id ?? null)">
                   <span class="format">{{ doc.format }}</span>
                   <div class="section-body">
                     <h3 class="section-title">
-                      <RouterLink :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }">{{ doc.filename }}</RouterLink>
+                      <RouterLink draggable="false" :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }">{{ doc.filename }}</RouterLink>
                     </h3>
                     <p class="section-meta">共 {{ doc.pageCount }} {{ doc.format === 'PDF' ? '页' : '张幻灯片' }}</p>
                   </div>
@@ -61,16 +62,12 @@
                       </MoreMenu>
                     </div>
                     <RouterLink
-                      class="btn primary sm"
+                      class="btn primary sm" draggable="false"
                       :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }"
                     >开始学习</RouterLink>
                   </div>
-                </li>
-              </ul>
-            </section>
-
-            <p v-if="!group.pages.length && !group.texts.length" class="no-files">暂无资料</p>
-            <section v-for="doc in group.open ? group.texts : []" :key="doc.documentId || doc.docTitle" class="doc">
+              </div>
+              <section v-else class="doc" v-bind="doc.documentId ? rowAttrs(doc, group.folder?.id ?? null) : {}">
               <header class="doc-head">
                 <div class="doc-text">
                   <h2 class="doc-title">{{ doc.docTitle }}</h2>
@@ -124,8 +121,8 @@
                   </div>
                 </li>
               </ul>
-            </section>
-
+              </section>
+            </template>
           </details>
         </details>
         <DocumentCacheManager :folders="folders" :documents="studyDocuments"
@@ -266,6 +263,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useLibraryDrag } from '../utils/useLibraryDrag.js'
 import MoreMenu from '../components/MoreMenu.vue'
 import BackLink from '../components/BackLink.vue'
 import DocumentCacheManager from '../components/DocumentCacheManager.vue'
@@ -314,20 +312,33 @@ const canAddMaterial = computed(() => !folderLoading.value && !folderError.value
 const sortedFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
+const materialKey = doc => doc.id ? 'study:' + doc.id : 'knowledge:' + (doc.documentId || doc.docTitle)
+const materials = computed(() => [...studyDocuments.value, ...docs.value])
+async function moveMaterial(doc, folderId) {
+  if (doc.id) await moveStudyDocument(doc.id, folderId)
+  else await moveKnowledgeDocument(doc.documentId, folderId)
+}
+const { ordered, rowAttrs, folderAttrs } = useLibraryDrag('materials', materials, materialKey,
+  async (doc, folderId) => {
+    documentStatus.value = ''
+    await moveMaterial(doc, folderId)
+    toggled.value.set(folderId || 'root', true)
+  },
+  e => { if (!redirectOn401(e, router, route)) documentStatus.value = typeof e === 'string' ? e : messageOf(e, '资料移动失败') },
+  () => folderLoading.value || documentLoading.value || loading.value)
 const groupedDocuments = computed(() => {
   const groups = new Map()
   for (const folder of [...sortedFolders.value, null]) {
     const id = folder?.id || 'root'
-    groups.set(id, { folder, id, name: folder?.name || '未分类', pages: [], texts: [] })
+    groups.set(id, { folder, id, name: folder?.name || '未分类', items: [] })
   }
-  for (const doc of studyDocuments.value) groups.get(doc.folderId || 'root')?.pages.push(doc)
-  for (const doc of docs.value) groups.get(doc.folderId || 'root')?.texts.push(doc)
+  for (const doc of ordered.value) groups.get(doc.folderId || 'root')?.items.push(doc)
   return [...groups.values()]
 })
 
 const toggled = ref(new Map())
 const directory = computed(() => groupedDocuments.value.map(group => ({
-  ...group, open: expanded(group.id, group.pages.length + group.texts.length)
+  ...group, open: expanded(group.id, group.items.length)
 })))
 watch(() => route.query.folder, id => {
   if (id) toggled.value.delete(id)
@@ -435,8 +446,7 @@ async function saveOrganizer() {
       action.rename.filename = updated.filename
     } else if (action.document) {
       const folderId = value === 'root' ? null : value
-      if (action.type === 'study') await moveStudyDocument(action.document.id, folderId)
-      else await moveKnowledgeDocument(action.document.documentId, folderId)
+      await moveMaterial(action.document, folderId)
       action.document.folderId = folderId
     } else if (action.folder) {
       const folder = await renameMaterialFolder(action.folder.id, value)
@@ -968,7 +978,8 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .imported-row .section-actions > * { position: relative; z-index: 1; }
 .branch .doc { margin: 18px 0 0 18px; }
 .branch .imported-row { padding-block: 12px; align-items: center; }
-.branch .imported { border-top: 1px solid var(--line); }
+.branch .imported-row { margin-left: 18px; }
+@media (max-width: 700px) { .branch .imported-row { margin-left: 0; } }
 .branch .doc-title, .no-files { color: var(--ink-soft); font-size: 13px; }
 @media (max-width: 620px) {
   .folder-tools { position: static; margin-top: 8px; flex-wrap: wrap; }

@@ -15,7 +15,8 @@
       v-if="!selecting && textBoxes.length" :boxes="textBoxes" :text="pageText" :range="textRange" :ranges="ranges" @pick="emit('pick', $event)"
       :disabled="textSelectionDisabled" @selection="emit('text-selection', $event)"
     />
-    <div v-if="visibleRegion" class="region" :style="regionStyle" aria-hidden="true"></div>
+    <div v-for="(area, i) in savedRegions" :key="i" class="saved-region" :style="regionStyle(area)" aria-hidden="true"></div>
+    <div v-if="visibleRegion" class="region" :style="regionStyle(visibleRegion)" aria-hidden="true"></div>
     <slot />
   </div>
 </template>
@@ -30,6 +31,7 @@ const props = defineProps({
   displayCanvas: { type: Object, default: null },
   label: { type: String, required: true },
   selecting: Boolean,
+  savedRegions: { type: Array, default: () => [] },
   region: { type: Object, default: null },
   textBoxes: { type: Array, default: () => [] },
   pageText: { type: String, default: '' },
@@ -43,11 +45,9 @@ const pageRatio = ref(1)
 const canvasHost = ref(null)
 const image = ref(null)
 const visibleRegion = computed(() => drag.value ? rectangle(drag.value.start, drag.value.end) : props.region)
-const regionStyle = computed(() => Object.fromEntries(
-  Object.entries(visibleRegion.value).map(([key, value]) => [
-    key === 'x' ? 'left' : key === 'y' ? 'top' : key, value / 10 + '%'
-  ])
-))
+function regionStyle({ x, y, width, height }) {
+  return { left: x / 10 + '%', top: y / 10 + '%', width: width / 10 + '%', height: height / 10 + '%' }
+}
 
 watch(() => props.selecting, selecting => {
   if (!selecting) drag.value = null
@@ -148,11 +148,16 @@ function cancel(event) {
   cursor: crosshair;
   touch-action: none;
 }
-.region {
+.saved-region, .region {
   position: absolute;
   pointer-events: none;
+  box-sizing: border-box;
+  background: #ffdc493d;
+  border: 1px solid #c48b18ad;
+}
+.region {
   border: 2px solid #98600d;
-  background: #ffe1883b;
+  background: #ffdc4959;
   outline: 1px solid #fff9;
 }
 </style>

@@ -1,0 +1,7 @@
+.content [data-drop="before"] { box-shadow: inset 0 3px var(--accent, #b17814); }
+.content [data-drop="after"] { box-shadow: inset 0 -3px var(--accent, #b17814); }
+.content [data-drop="inside"] {
+  outline: 2px solid var(--accent, #b17814);
+  outline-offset: 2px;
+  background: var(--ui-hover);
+}

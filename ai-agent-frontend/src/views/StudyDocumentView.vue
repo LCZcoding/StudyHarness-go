@@ -50,7 +50,7 @@
             <StudyPagePreview
               ref="pagePreview" :style="{ width: sheetWidth }" :key="detail.id + ':' + page"
               :canvas="pageCanvas" :display-canvas="sharpCanvas" :label="'第 ' + page + ' ' + unit + '预览'"
-              :selecting="selecting" :region="shownRegion" @region="pickRegion"
+              :selecting="selecting" :region="shownRegion" :saved-regions="savedRegions" @region="pickRegion"
               :text-boxes="pageText ? textBoxes : []" :page-text="pageText" :text-range="shownTextRange" :ranges="ranges" @pick="links.choose($event)"
               :text-selection-disabled="asking" @text-selection="setPreviewSelection"
             >
@@ -182,7 +182,7 @@
 import BackLink from '../components/BackLink.vue'
 import AnnotationLinks from '../components/AnnotationLinks.vue'
 import { askKey } from '../utils/askKey.js'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AnnotationCard from '../components/AnnotationCard.vue'
 import DocumentAnnotationAnswer from '../components/DocumentAnnotationAnswer.vue'
@@ -332,12 +332,23 @@ watch([page,()=>detail.value?.id,()=>route.query.annotation],async()=>{
   const id=Number(route.query.annotation)
   if(pageOf(annotationTree.value.get(id)||{})===page.value) links.value?.focus(id)
 })
-const shownRegion = computed(() => {
-  if (!activeAnnotation.value) return choice.value?.region || null
-  const match = /^p-\d+-v-(\d+)-(\d+)-(\d+)-(\d+)$/.exec(activeAnnotation.value.blockKey)
+function imageRegion(note) {
+  const match = /^p-\d+-v-(\d+)-(\d+)-(\d+)-(\d+)$/.exec(note.blockKey)
   if (!match) return null
   const [, x, y, width, height] = match.map(Number)
+  if (!width || !height || x + width > 1000 || y + height > 1000) return null
   return { x, y, width, height }
+}
+const shownRegion = computed(() => activeAnnotation.value
+  ? imageRegion(activeAnnotation.value) : choice.value?.region)
+const savedRegions = computed(() => {
+  const regions = new Map()
+  for (const note of pageAnnotations.value) {
+    if (note.blockKey === activeAnnotation.value?.blockKey || regions.has(note.blockKey)) continue
+    const region = imageRegion(note)
+    if (region) regions.set(note.blockKey, region)
+  }
+  return [...regions.values()]
 })
 
 watch([id, currentUserId], async ([documentId, userId], _, onCleanup) => {
@@ -488,6 +499,19 @@ async function loadAnnotations() {
 function go(number) {
   router.replace({ query: { ...route.query, page: String(number) } })
 }
+
+const pageSteps = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }
+function onPageKey(event) {
+  const step = pageSteps[event.key]
+  if (!step || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+      event.metaKey || event.shiftKey || !detail.value || asking.value || selecting.value) return
+  if (event.target.isContentEditable || event.target.closest?.('input, textarea, select, dialog, [role="textbox"]')) return
+  event.preventDefault()
+  const target = page.value + step
+  if (target >= 1 && target <= detail.value.pageCount) go(target)
+}
+onMounted(() => window.addEventListener('keydown', onPageKey))
+onUnmounted(() => window.removeEventListener('keydown', onPageKey))
 
 function onPageWheel(event) {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.buttons ||
