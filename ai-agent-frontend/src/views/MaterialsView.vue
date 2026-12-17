@@ -33,7 +33,8 @@
           </div>
           <details v-for="group in directory" :key="group.id" class="branch" :data-folder="group.id"
             :open="group.open" @toggle="remember(group.id, $event)">
-            <summary v-bind="folderAttrs(group.folder?.id ?? null)">
+            <summary v-bind="folderAttrs(group.folder)">
+              <span v-if="group.folder" class="library-grip" title="拖动调整文件夹顺序" aria-hidden="true"></span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
               {{ group.name }}
               <small>{{ group.items.length }} 份</small>
@@ -42,7 +43,7 @@
                 @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
             </summary>
 
-            <p v-if="!group.items.length" class="no-files" v-bind="folderAttrs(group.folder?.id ?? null)">暂无资料</p>
+            <p v-if="!group.items.length" class="no-files" v-bind="emptyAttrs(group.folder?.id ?? null)">暂无资料</p>
             <template v-for="doc in group.open ? group.items : []" :key="materialKey(doc)">
               <div v-if="doc.id" class="section imported-row"
                 v-bind="rowAttrs(doc, group.folder?.id ?? null)">
@@ -309,7 +310,7 @@ const folders = ref([])
 const folderLoading = ref(true)
 const folderError = ref('')
 const canAddMaterial = computed(() => !folderLoading.value && !folderError.value)
-const sortedFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
+const alphabeticalFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
 const materialKey = doc => doc.id ? 'study:' + doc.id : 'knowledge:' + (doc.documentId || doc.docTitle)
@@ -318,14 +319,15 @@ async function moveMaterial(doc, folderId) {
   if (doc.id) await moveStudyDocument(doc.id, folderId)
   else await moveKnowledgeDocument(doc.documentId, folderId)
 }
-const { ordered, rowAttrs, folderAttrs } = useLibraryDrag('materials', materials, materialKey,
+const { ordered, sortedFolders, rowAttrs, folderAttrs, emptyAttrs } = useLibraryDrag('materials', materials, materialKey,
   async (doc, folderId) => {
     documentStatus.value = ''
     await moveMaterial(doc, folderId)
     toggled.value.set(folderId || 'root', true)
   },
   e => { if (!redirectOn401(e, router, route)) documentStatus.value = typeof e === 'string' ? e : messageOf(e, '资料移动失败') },
-  () => folderLoading.value || documentLoading.value || loading.value)
+  () => folderLoading.value || documentLoading.value || loading.value,
+  alphabeticalFolders, doc => doc.id ? [doc.format, doc.filename] : ['资料', doc.docTitle])
 const groupedDocuments = computed(() => {
   const groups = new Map()
   for (const folder of [...sortedFolders.value, null]) {
