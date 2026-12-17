@@ -966,3 +966,71 @@ test('固定顶栏在资料库、阅读和聊天页提供唯一的搜索、GitHu
   await launch.click()
   await expect(page.getByRole('searchbox')).toBeFocused()
 })
+
+for (const format of ['PDF', 'PPT', 'PPTX']) {
+  test(format + ' 方向键翻页并恢复本页图片高亮', async ({ page }) => {
+    await stubSite(page)
+    await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, format, pageCount: 2 } }))
+    await page.route('**/preview-pdf', route => route.fulfill({ body: samplePDF(true), contentType: 'application/pdf' }))
+    await page.route('**/annotations?**', route => route.fulfill({ json: [
+      { id: 1, blockKey: 'p-1-v-100-100-200-300', quote: '框选图像', question: '第一张', answer: '图一' },
+      { id: 2, blockKey: 'p-1-v-500-100-200-300', quote: '框选图像', question: '第二张', answer: '图二' }
+    ] }))
+    await page.goto('/materials')
+    await page.getByRole('link', { name: '开始学习' }).click()
+    const picker = page.getByLabel('跳转到页码')
+    const regions = page.locator('.saved-region')
+    await expect(regions).toHaveCount(2)
+    for (const [key, target] of [['Up', 1], ['Right', 2], ['Down', 2], ['Left', 1], ['Down', 2], ['Up', 1]]) {
+      await page.keyboard.press('Arrow' + key)
+      await expect(picker).toHaveValue(String(target))
+      await expect(regions).toHaveCount(target === 1 ? 2 : 0)
+    }
+    await page.getByRole('button', { name: '整页问 AI' }).click()
+    await page.locator('#document-question').press('ArrowRight')
+    await expect(picker).toHaveValue('1')
+  })
+}
+
+test('资料拖拽排序后刷新并移动到折叠文件夹', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'math', name: '数学' }]
+  state.documents = [pdf, { ...pdf, id: 'other', filename: 'B.pdf' }]
+  await page.route('/api/study-documents/other/folder', route => {
+    state.documents[1].folderId = route.request().postDataJSON().folderId
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/materials')
+  const rows = page.locator('.imported-row')
+  await rows.last().dragTo(rows.first(), { targetPosition: { x: 20, y: 5 } })
+  await expect(rows.first()).toContainText('B.pdf')
+  await page.reload()
+  await expect(rows.first()).toContainText('B.pdf')
+  const folder = page.locator('[data-folder="math"]')
+  await rows.first().dragTo(folder.locator('summary'))
+  await expect(folder.locator('.imported-row')).toContainText('B.pdf')
+  expect(state.documents[1].folderId).toBe('math')
+})
+
+test('笔记拖拽排序与移动到文件夹', async ({ page }) => {
+  await stubSite(page)
+  const notes = [1, 2].map(messageId => ({ messageId, title: '笔记' + messageId, content: '正文', annotationCount: 0 }))
+  await page.route('/api/notes/folders', route => route.fulfill({ json: [{ id: 9, name: '数学' }] }))
+  await page.route('/api/notes?*', route => route.fulfill({ json: notes }))
+  await page.route('/api/notes/2', route => {
+    Object.assign(notes[1], route.request().postDataJSON())
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/notes')
+  const rows = page.locator('.list .row')
+  await rows.last().dragTo(rows.first(), { targetPosition: { x: 20, y: 5 } })
+  await expect(rows.first()).toContainText('笔记2')
+  await page.reload()
+  await expect(rows.first()).toContainText('笔记2')
+  const folder = page.locator('.group').filter({ hasText: '数学' })
+  await rows.first().dragTo(folder)
+  await expect(folder.locator('small')).toHaveText('1')
+  await folder.locator('.choose').click()
+  await expect(rows).toHaveCount(1)
+  expect(notes[1].folderId).toBe(9)
+})

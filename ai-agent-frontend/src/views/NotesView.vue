@@ -16,7 +16,7 @@
     <main class="content">
       <aside>
         <div class="group-head">文件夹 <button title="新建文件夹" aria-label="新建文件夹" @click="dialog.open('新建文件夹')">＋</button></div>
-        <div v-for="g in groups" :key="g.id ?? 'root'" class="group" :class="{ selected: selected === g.id }">
+        <div v-for="g in groups" :key="g.id ?? 'root'" class="group" v-bind="g.id === 'all' ? {} : folderAttrs(g.id)" :class="{ selected: selected === g.id }">
           <button class="choose" @click="selected = g.id">
             <span>{{ g.name }}</span><small>{{ notes.filter(n => matches(n, g.id)).length }}</small>
           </button>
@@ -36,9 +36,9 @@
         </div>
 
         <ul v-if="filtered.length" class="list">
-          <li v-for="n in filtered" :key="n.messageId" class="row">
+          <li v-for="n in filtered" :key="n.messageId" class="row" v-bind="rowAttrs(n)">
             <RouterLink
-              class="row-link"
+              class="row-link" draggable="false"
               :to="{ name: 'note-detail', params: { messageId: n.messageId } }"
             >
               <h2 class="row-title">{{ n.title || card(n).title }}</h2>
@@ -71,7 +71,8 @@ import MoreMenu from '../components/MoreMenu.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
-import { list as listNotes, folders as listFolders } from '../api/notes.js'
+import { list as listNotes, folders as listFolders, organize } from '../api/notes.js'
+import { useLibraryDrag } from '../utils/useLibraryDrag.js'
 import { noteCardOf } from '../utils/noteCard.js'
 import { redirectOn401, messageOf } from '../utils/apiError.js'
 
@@ -82,7 +83,6 @@ const groups = computed(() => [
   { id: 'all', name: '全部笔记' }, { id: null, name: '未分类' }, ...folders.value
 ])
 const matches = (n, id) => id === 'all' || (n.folderId ?? null) === id
-const filtered = computed(() => notes.value.filter(n => matches(n, selected.value)))
 const props = defineProps({
   initialNotes: { type: Array, default: null }
 })
@@ -95,6 +95,14 @@ const injected = props.initialNotes
 const notes = ref(injected || [])
 const loading = ref(!injected)
 const error = ref('')
+const { ordered, rowAttrs, folderAttrs } = useLibraryDrag('notes', notes, n => n.messageId,
+  async (note, folderId) => {
+    error.value = ''
+    await organize(note.messageId, { title: note.title || card(note).title, folderId })
+  },
+  e => { if (!redirectOn401(e, router, route)) error.value = typeof e === 'string' ? e : messageOf(e, '笔记移动失败') },
+  () => loading.value)
+const filtered = computed(() => ordered.value.filter(n => matches(n, selected.value)))
 
 /**
  * 每行的文案缓存，key 带正文长度：同一条笔记被保存后正文变了就自动失效。
@@ -125,8 +133,6 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    // 顺序由后端 ORDER BY updated_at DESC 决定，前端不再二次排序 —— 否则会出现
-    // 「列表按 A 排、翻页按 B 排」两套口径
     const [items, dirs] = await Promise.all([listNotes(), listFolders()])
     while (items.length && items.length % 50 === 0) {
       const next = await listNotes(50, items.length)
