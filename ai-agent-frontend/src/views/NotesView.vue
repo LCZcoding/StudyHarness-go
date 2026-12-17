@@ -102,7 +102,7 @@ const { ordered, sortedFolders, rowAttrs, folderAttrs } = useLibraryDrag('notes'
     await organize(note.messageId, { title: note.title || card(note).title, folderId })
   },
   e => { if (!redirectOn401(e, router, route)) error.value = typeof e === 'string' ? e : messageOf(e, '笔记移动失败') },
-  () => loading.value, folders, n => ['笔记', n.title || card(n).title])
+  () => loading.value, folders)
 const filtered = computed(() => ordered.value.filter(n => matches(n, selected.value)))
 
 /**

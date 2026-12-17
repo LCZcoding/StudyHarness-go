@@ -327,7 +327,7 @@ const { ordered, sortedFolders, rowAttrs, folderAttrs, emptyAttrs } = useLibrary
   },
   e => { if (!redirectOn401(e, router, route)) documentStatus.value = typeof e === 'string' ? e : messageOf(e, '资料移动失败') },
   () => folderLoading.value || documentLoading.value || loading.value,
-  alphabeticalFolders, doc => doc.id ? [doc.format, doc.filename] : ['资料', doc.docTitle])
+  alphabeticalFolders)
 const groupedDocuments = computed(() => {
   const groups = new Map()
   for (const folder of [...sortedFolders.value, null]) {
