@@ -217,7 +217,15 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 	}
 	var userID string
 	if h.email.enabled() {
-		err = h.app.DB.QueryRowContext(r.Context(), "INSERT INTO t_user(username,password_hash,email) SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM t_user WHERE lower(username)=$3 OR email=lower($1)) ON CONFLICT DO NOTHING RETURNING id", strings.TrimSpace(input.Username), string(hash), email).Scan(&userID)
+		// Pin the shared parameters to text for lower() and the varchar insert targets.
+		err = h.app.DB.QueryRowContext(r.Context(), `
+			INSERT INTO t_user(username,password_hash,email)
+			SELECT $1::text, $2, $3::text
+			WHERE NOT EXISTS (
+				SELECT 1 FROM t_user WHERE lower(username)=$3 OR email=lower($1)
+			)
+			ON CONFLICT DO NOTHING RETURNING id`,
+			strings.TrimSpace(input.Username), string(hash), email).Scan(&userID)
 		if errors.Is(err, sql.ErrNoRows) {
 			platform.Error(w, 409, "用户名或邮箱已被占用")
 			return

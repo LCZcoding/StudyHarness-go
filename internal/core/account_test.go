@@ -13,6 +13,50 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func TestEmailRegistrationAndLoginWithPostgres(t *testing.T) {
+	dsn := os.Getenv("STUDYHARNESS_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("STUDYHARNESS_TEST_DATABASE_URL is unset")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// Match the real varchar columns. Using text hides PostgreSQL parameter inference errors.
+	if _, err := db.Exec(`CREATE TEMP TABLE t_user (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+		username varchar(50) NOT NULL UNIQUE,
+		password_hash varchar(100) NOT NULL,
+		email varchar(254) UNIQUE
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	app := &platform.App{DB: db, SMTPUser: "test", SMTPPassword: "unused"}
+	h := handlers{app: app, email: newEmailService(app), limits: newAuthLimits()}
+	register := func(name string, status int) {
+		t.Helper()
+		h.email.codes["register:reader@example.com"] = emailChallenge{"123456", time.Now().Add(time.Minute), 5}
+		body := fmt.Sprintf(`{"username":%q,"email":"Reader@example.com","password":"local-test","code":"123456"}`, name)
+		w := httptest.NewRecorder()
+		h.register(w, httptest.NewRequest("POST", "/api/auth/register", strings.NewReader(body)))
+		if w.Code != status {
+			t.Fatalf("register: got %d, want %d: %s", w.Code, status, w.Body)
+		}
+	}
+	register("reader", 201)
+	register("other", 409)
+	for _, name := range []string{"reader", "READER@example.com"} {
+		body := fmt.Sprintf(`{"username":%q,"password":"local-test"}`, name)
+		w := httptest.NewRecorder()
+		h.login(w, httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(body)))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"username":"reader"`) {
+			t.Fatalf("login as %s: %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
 func TestEmailResetWithPostgres(t *testing.T) {
 	dsn := os.Getenv("STUDYHARNESS_TEST_DATABASE_URL")
 	if dsn == "" {
