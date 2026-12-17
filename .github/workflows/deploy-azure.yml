@@ -7,6 +7,10 @@ on:
         description: Verify the Azure connection without restarting StudyHarness
         type: boolean
         default: true
+      deploy_at_utc:
+        description: Optional UTC release time (YYYY-MM-DDTHH:MM:SSZ, within 5 hours)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -59,9 +63,33 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  wait:
+    if: ${{ inputs.deploy_at_utc != '' && !inputs.verify_only }}
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 310
+    steps:
+      - name: Wait for the requested UTC release time without production credentials
+        env:
+          RELEASE_AT: ${{ inputs.deploy_at_utc }}
+        run: |
+          [[ "$RELEASE_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || exit 1
+          target=$(date -u -d "$RELEASE_AT" +%s)
+          delay=$((target - $(date -u +%s)))
+          if (( delay < -600 || delay > 18000 )); then
+            echo 'Release time is stale or more than five hours away.' >&2
+            exit 1
+          fi
+          echo "Release scheduled for $RELEASE_AT"
+          if (( delay > 0 )); then sleep "$delay"; fi
+
   deploy:
-    if: ${{ !cancelled() && needs.checks.result == 'success' && (inputs.verify_only || needs.package.result == 'success') }}
-    needs: [checks, package]
+    if: >-
+      ${{ !cancelled() && needs.checks.result == 'success' &&
+          (inputs.verify_only || (needs.package.result == 'success' &&
+          (inputs.deploy_at_utc == '' || needs.wait.result == 'success'))) }}
+    needs: [checks, package, wait]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -72,12 +100,19 @@ jobs:
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_AT: ${{ inputs.deploy_at_utc }}
         run: |
+          if [[ -n "$RELEASE_AT" && "${{ inputs.verify_only }}" == false ]]; then
+            target=$(date -u -d "$RELEASE_AT" +%s)
+            elapsed=$(($(date -u +%s) - target))
+            (( elapsed >= 0 && elapsed <= 600 )) || exit 1
+          fi
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$current" == "$GITHUB_SHA" ]]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
             echo 'main advanced while this release was queued.'
+            exit 1
           fi
       - uses: actions/download-artifact@v8
         if: ${{ steps.revision.outputs.publish == 'true' && !inputs.verify_only }}
@@ -121,3 +156,24 @@ jobs:
         run: |
           result=$(curl -fsS --retry 4 --retry-delay 2 --max-time 8 https://study.lichangzhuo.xyz/api/health)
           [[ "$result" == ok ]]
+
+  notify:
+    needs: [checks, package, wait, deploy]
+    if: ${{ always() && inputs.deploy_at_utc != '' && !inputs.verify_only && needs.deploy.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Notify the release initiator on the merged PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: >-
+            CI=${{ needs.checks.result }}, package=${{ needs.package.result }},
+            wait=${{ needs.wait.result }}, deploy=${{ needs.deploy.result }}
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.base.ref == "main" and .merged_at != null) | .number' | head -1)
+          [[ "$pr" =~ ^[0-9]+$ ]] || exit 1
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
+            -f body="@$GITHUB_ACTOR Azure 定时发布未成功完成，请检查部署与线上健康状态。$STATUS [查看运行记录]($run)"
