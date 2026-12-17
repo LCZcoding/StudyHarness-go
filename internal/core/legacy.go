@@ -28,7 +28,7 @@ type legacy struct {
 	agentChats sync.Map
 }
 
-// RegisterLegacy 保留旧版对话和 LiManus 的访问路径，供现有调用方继续使用。
+// RegisterLegacy 保留旧版对话和 LiManus 的实现，主路由已停用注册。
 func RegisterLegacy(api *gin.RouterGroup, app *platform.App, guide, dataDir, mcpURL string) {
 	h := &legacy{app: app, guide: guide, dataDir: dataDir, mcpURL: mcpURL}
 	platform.GET(api, "/ai/love_app/chat/sync", func(w http.ResponseWriter, r *http.Request) {
@@ -51,9 +51,6 @@ func (h *legacy) historyKey(chatID, kind, userID string) (string, func()) {
 }
 
 func (h *legacy) modelClient(w http.ResponseWriter, r *http.Request) (*platform.Client, string, bool) {
-	if h.app.DeepSeekKeys == nil {
-		return h.app.AI, h.app.UserID(r), true
-	}
 	userID, ok := h.app.User(w, r)
 	if !ok {
 		return nil, "", false
@@ -71,13 +68,13 @@ func (h *legacy) modelClient(w http.ResponseWriter, r *http.Request) (*platform.
 }
 
 func (h *legacy) guideChat(w http.ResponseWriter, r *http.Request, stream bool) {
+	client, userID, ok := h.modelClient(w, r)
+	if !ok {
+		return
+	}
 	prompt := r.URL.Query().Get("message")
 	if strings.TrimSpace(prompt) == "" {
 		platform.Error(w, http.StatusBadRequest, "message 不能为空")
-		return
-	}
-	client, userID, ok := h.modelClient(w, r)
-	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)

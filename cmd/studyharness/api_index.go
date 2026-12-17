@@ -42,13 +42,10 @@ func apiIndex(routes []apiRoute) map[string]any {
 		"post /practice/guide":                         jsonBody("knowledgeItemId", "knowledgeItemId:u goal:s"),
 	}
 	toQuery := map[string][]string{
-		"/ai/love_app/chat/sync": {"message:s", "chatId:s"},
-		"/ai/love_app/chat/sse":  {"message:s", "chatId:s"},
-		"/ai/manus/chat":         {"message:s", "chatId:s"},
-		"/notes":                 {"limit:i", "offset:i"},
-		"/annotations":           {"targetType:s", "targetId:s"},
-		"/metrics/summary":       {"days:i"},
-		"/site/activity":         {"days:i"},
+		"/notes":           {"limit:i", "offset:i"},
+		"/annotations":     {"targetType:s", "targetId:s"},
+		"/metrics/summary": {"days:i"},
+		"/site/activity":   {"days:i"},
 	}
 	paths := make(map[string]map[string]any)
 	for _, route := range routes {
@@ -186,9 +183,6 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"get", "/conversations", "查询会话列表", "200", false, false},
 		{"get", "/conversations/{conversationId}/messages", "查询会话消息", "200", false, false},
 		{"post", "/ai/chat/stream", "流式对话与笔记生成", "200", false, true},
-		{"get", "/ai/love_app/chat/sync", "旧版同步对话", "200", true, false},
-		{"get", "/ai/love_app/chat/sse", "旧版流式对话", "200", true, true},
-		{"get", "/ai/manus/chat", "LiManus 助手", "200", true, true},
 		{"get", "/notes", "查询笔记列表", "200", false, false},
 		{"get", "/notes/folders", "查询笔记文件夹", "200", false, false},
 		{"post", "/notes/folders", "创建笔记文件夹", "200", false, false},

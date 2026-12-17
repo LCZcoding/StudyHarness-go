@@ -27,7 +27,8 @@ func newRouter(app *platform.App, frontendDir, dataDir, imagesMCPURL string) *gi
 	chat.Register(api, app)
 	learning.Register(api, app)
 	materials.Register(api, app, dataDir)
-	core.RegisterLegacy(api, app, chat.GuidePrompt, dataDir, imagesMCPURL)
+	// 旧版 GET 对话接口已停用，统一使用需登录的 POST /api/ai/chat/stream。
+	// core.RegisterLegacy(api, app, chat.GuidePrompt, dataDir, imagesMCPURL)
 	setupAPIIndex(api)
 
 	serveFrontend := frontend(frontendDir)
