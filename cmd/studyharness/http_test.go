@@ -12,6 +12,29 @@ import (
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 )
 
+func TestChatRouteAccess(t *testing.T) {
+	for mode, keys := range map[string]*platform.DeepSeekKeys{"server": nil, "byok": platform.NewDeepSeekKeys(nil)} {
+		t.Run(mode, func(t *testing.T) {
+			router := newRouter(&platform.App{DeepSeekKeys: keys}, t.TempDir(), t.TempDir(), "")
+			for _, path := range []string{"/api/ai/love_app/chat/sync", "/api/ai/love_app/chat/sse", "/api/ai/manus/chat"} {
+				for _, method := range []string{http.MethodGet, http.MethodHead} {
+					w := httptest.NewRecorder()
+					router.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+					if w.Code != http.StatusNotFound {
+						t.Errorf("%s %s: got %d, want 404", method, path, w.Code)
+					}
+				}
+			}
+			body := strings.NewReader(`{"conversationId":"c81901c3-d4da-4848-8a37-57c178dfd73a","message":"hello"}`)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/ai/chat/stream", body))
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("anonymous chat: got %d, want 401", w.Code)
+			}
+		})
+	}
+}
+
 func TestGinRoutesMatchOpenAPI(t *testing.T) {
 	router := newRouter(&platform.App{}, t.TempDir(), t.TempDir(), "")
 	response := httptest.NewRecorder()
