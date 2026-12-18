@@ -26,7 +26,7 @@ export function openPdf(source, signal, onProgress) {
   return task.promise
 }
 
-async function renderPdfPage(pdf, number, signal, targetWidth = 0) {
+export async function renderPdfPage(pdf, number, signal, targetWidth = 0) {
   const page = await pdf.getPage(number)
   signal.throwIfAborted()
   const size = page.getViewport({ scale: 1 })

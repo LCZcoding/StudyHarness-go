@@ -29,7 +29,7 @@ import GlobalSearch from './GlobalSearch.vue'
 const route = useRoute()
 const labels = {
   guide: '对话', 'guide-conversation': '对话', materials: '资料库',
-  'study-document': '资料库', 'section-read': '资料库',
+  'study-guide': '资料库', 'study-document': '资料库', 'section-read': '资料库',
   notes: '笔记', 'note-detail': '笔记', quiz: '练习',
   todo: '待办', progress: '学习进度', settings: '设置', friends: '友链',
 }

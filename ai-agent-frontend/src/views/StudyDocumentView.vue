@@ -5,6 +5,7 @@
       <div class="document-heading">
         <BackLink :to="{ name: 'materials', query: { folder: route.query.folder } }" />
         <h1 :title="detail?.filename">{{ detail?.filename || '文档阅读' }}</h1>
+        <small v-if="detail" style="flex:none" title="累计前台阅读时长">阅读 {{ duration(detail.id) }}</small>
       </div>
       <button v-if="detail" type="button" class="control" :aria-expanded="!collapsed" aria-controls="reader-margin"
         @click="collapsed = !collapsed">{{ collapsed ? '展开批注' : '收起批注' }}</button>
@@ -179,6 +180,7 @@
 </template>
 
 <script setup>
+import { useReadingTime, duration } from '../utils/readingTime.js'
 import BackLink from '../components/BackLink.vue'
 import AnnotationLinks from '../components/AnnotationLinks.vue'
 import { askKey } from '../utils/askKey.js'
@@ -211,6 +213,7 @@ const cacheNotice = ref('')
 const pagePreview = ref(null)
 const hasPreview = computed(() => Boolean(pageCanvas.value))
 const previewError = ref('')
+useReadingTime(() => hasPreview.value && !previewError.value ? detail.value?.id : null, 'study')
 const previewLoading = ref(false)
 const previewSeconds = ref(0)
 const pdfDownload = ref(null)

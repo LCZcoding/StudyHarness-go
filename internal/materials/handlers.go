@@ -69,6 +69,7 @@ type sectionDetail struct {
 // Register 注册资料接口。文本粘贴与文件上传共用切章、保存和检索索引逻辑。
 func Register(api *gin.RouterGroup, app *platform.App, dataDir string) {
 	c := controller{app: app, documents: newDocumentPreviews(dataDir, app.OfficeCommand)}
+	c.registerStudy(api)
 	platform.GET(api, "/search", c.search)
 	api.POST("/search/index", platform.HTTP(c.indexNext))
 	items := api.Group("/knowledge-items")

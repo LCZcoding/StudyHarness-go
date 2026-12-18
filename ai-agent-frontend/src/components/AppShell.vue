@@ -33,6 +33,7 @@ const target = computed(() => {
     case 'guide':
     case 'guide-conversation':
     case 'materials':
+    case 'study-guide':
     case 'study-document':
       return null
     case 'section-read':

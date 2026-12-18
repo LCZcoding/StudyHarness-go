@@ -155,6 +155,10 @@ async function stubSite(page) {
         return route.fulfill({ status: 204 })
       case '/api/site/activity':
         return reply({ uv: 3, pv: 8, daily: [{ date: '2026-12-12', uv: 3, pv: 8 }] })
+      case '/api/study-guides':
+        return reply([])
+      case '/api/reading-times':
+        return reply({})
       case '/api/material-folders':
         return reply(state.folders || [])
       case '/api/annotations':
@@ -195,6 +199,76 @@ async function stubSite(page) {
   })
   return state
 }
+
+test('文件阅读时长只累计前台时间，失焦上报并在列表展示', async ({page})=>{
+  await stubSite(page)
+  let seconds=0
+  await page.route('/api/reading-times',route=>{
+    if (route.request().method()==='POST'){
+      const data=route.request().postDataJSON()
+      expect(data).toMatchObject({account:'alice',kind:'study',id:pdfID})
+      seconds+=data.seconds
+      return route.fulfill({json:seconds})
+    }
+    return route.fulfill({json:{[pdfID]:seconds}})
+  })
+  await page.clock.install()
+  await page.goto('/materials/documents/'+pdfID)
+  await expect(page.locator('.sheet canvas')).toBeVisible()
+  await page.clock.runFor(3200)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await expect.poll(()=>seconds).toBeGreaterThanOrEqual(3)
+  const first=seconds
+  await page.clock.runFor(45000)
+  expect(seconds).toBe(first)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await page.clock.runFor(2200)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await expect.poll(()=>seconds).toBeGreaterThanOrEqual(first+2)
+  expect(seconds).toBeLessThan(first+5)
+  await page.goto('/materials')
+  await expect(page.locator('.imported-row')).toContainText('阅读 '+seconds+' 秒')
+})
+
+test('复习资料按文件续跑，来源可追溯，切换视图和刷新不重复调用模型', async ({page})=>{
+  const state=await stubSite(page)
+  state.documents=[pdf,{...pdf,id:sectionID,filename:'复习题.pdf'}]
+  let saved,requests=0
+  await page.route('/api/study-documents/*/extraction',r=>r.fulfill({json:['高响应比优先调度算法通过比较各个作业的响应比，兼顾到达时间与服务时长。']}))
+  await page.route('/api/study-guides/*',r=>{
+    if (r.request().method()==='PUT'){
+      saved=r.request().postDataJSON()
+      return r.fulfill({json:++saved.revision})
+    }
+    if (r.request().method()==='GET') return r.fulfill({json:saved})
+    requests++
+    if(requests===2) return r.fulfill({status:502,json:{message:'模拟临时失败'}})
+    const result=r.request().postDataJSON().mode==='compare'
+      ? [{kind:'同类题型',ids:[0,1],reason:'比较两个作业的响应比'}]
+      : [{source:1,topic:'调度',title:'高响应比优先',tag:'例题',detail:'计算各作业响应比'}]
+    return r.fulfill({json:JSON.stringify(result)})
+  })
+  await page.goto('/materials')
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await button('知识点总结').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveText('模拟临时失败')
+  await page.reload()
+  await button('继续生成').click()
+  await expect(page.locator('.task')).toHaveCount(0)
+  await expect(page.locator('article h3')).toHaveCount(2)
+  await button('重点与题型').click()
+  await expect(page.getByText('比较两个作业的响应比')).toBeVisible()
+  await button('思维导图').click()
+  await page.locator('.leaf').first().click()
+  await expect(page.locator('aside a')).toHaveAttribute('href',new RegExp(pdfID+'.*page=1'))
+  await page.reload()
+  await expect(page.locator('article h3')).toHaveCount(2)
+  expect(requests).toBe(4)
+  expect(saved.body.recognition).toBe('auto')
+  expect(saved.body.files).toHaveLength(2)
+  expect(saved.body.instruction).toContain('重复例题')
+})
 
 test('目录慢请求完成时保留用户滚动位置，即使之前保存了其他位置', async ({ page }) => {
   const state = await stubSite(page)

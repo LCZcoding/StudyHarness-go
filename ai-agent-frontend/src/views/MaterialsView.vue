@@ -29,6 +29,7 @@
           <button type="button" class="btn ghost sm" @click="retryLists">重新加载失败项</button>
         </div>
         <p v-if="documentStatus" class="document-status" role="status">{{ documentStatus }}</p>
+        <GuideLauncher ref="launcher" :incomplete="incomplete" />
         <details class="directory" :open="expanded('tree')" @toggle="remember('tree', $event)">
           <summary>文件夹</summary>
           <div class="folder-tools">
@@ -42,6 +43,8 @@
               {{ group.name }}
               <small v-if="incomplete">{{ group.items.length ? '已加载 ' + group.items.length + ' 份' : '数量待确认' }}</small>
               <small v-else>{{ group.items.length }} 份</small>
+              <button v-if="group.items.length" class="rename-folder" :disabled="incomplete || launcher?.busy" title="整理本文件夹全部资料，按需调用 DeepSeek OCR 和模型，按用量计费" @click.prevent.stop="launcher.start(group,'map')">生成思维导图</button>
+              <button v-if="group.items.length" class="rename-folder" :disabled="incomplete || launcher?.busy" title="整理本文件夹全部资料，按需调用 DeepSeek OCR 和模型，按用量计费" @click.prevent.stop="launcher.start(group,'notes')">知识点总结</button>
               <button v-if="group.folder" type="button" class="rename-folder"
                 :aria-label="`重命名此文件夹，${group.name}`"
                 @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
@@ -56,7 +59,7 @@
                     <h3 class="section-title">
                       <RouterLink draggable="false" :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }">{{ doc.filename }}</RouterLink>
                     </h3>
-                    <p class="section-meta">共 {{ doc.pageCount }} {{ doc.format === 'PDF' ? '页' : '张幻灯片' }}</p>
+                    <p class="section-meta">共 {{ doc.pageCount }} {{ doc.format === 'PDF' ? '页' : '张幻灯片' }} · 阅读 {{ duration(doc.id) }}</p>
                   </div>
                   <div class="section-actions">
                     <div class="file-menu">
@@ -77,7 +80,7 @@
                 <div class="doc-text">
                   <h2 class="doc-title">{{ doc.docTitle }}</h2>
                   <p class="doc-meta">
-                    共 {{ doc.sectionCount }} 章 · 已通过 {{ doc.passedCount }} 章
+                    共 {{ doc.sectionCount }} 章 · 已通过 {{ doc.passedCount }} 章 · 阅读 {{ duration(doc.documentId) }}
                   </p>
                 </div>
                 <div class="doc-tools">
@@ -266,6 +269,8 @@
 </template>
 
 <script setup>
+import { duration, loadTimes } from '../utils/readingTime.js'
+import GuideLauncher from '../components/GuideLauncher.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useLibraryDrag } from '../utils/useLibraryDrag.js'
@@ -284,6 +289,7 @@ import {
   announceKnowledgeDocumentDeletion, announceStudyDocumentDeletion, saveCachedDocument, watchDocumentEvents
 } from '../utils/documentCache.js'
 
+const launcher = ref(null)
 const route = useRoute()
 const router = useRouter()
 
@@ -802,6 +808,7 @@ onBeforeRouteLeave(savePosition)
 onBeforeRouteUpdate(savePosition)
 watch(() => route.fullPath, restorePosition, { flush: 'post' })
 onMounted(async () => {
+  void loadTimes()
   await Promise.all([load(), loadStudyDocuments(), loadFolders()])
   await nextTick()
   // 先到的列表可能已可滚动，慢请求完成时不要拉回用户刚刚离开的位置。
