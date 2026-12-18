@@ -24,7 +24,10 @@
       <div class="inner">
         <div v-if="error" class="banner">{{ error }}</div>
         <div v-if="documentError" class="banner" role="alert">{{ documentError }}</div>
-        <div v-if="folderError" class="banner" role="alert">{{ folderError }}</div>
+        <div v-if="failedLists.length" class="banner" role="alert">
+          {{ failedLists.join('、') }}未能加载，当前目录可能不完整。
+          <button type="button" class="btn ghost sm" @click="retryLists">重新加载失败项</button>
+        </div>
         <p v-if="documentStatus" class="document-status" role="status">{{ documentStatus }}</p>
         <details class="directory" :open="expanded('tree')" @toggle="remember('tree', $event)">
           <summary>文件夹</summary>
@@ -37,13 +40,14 @@
               <span v-if="group.folder" class="library-grip" title="拖动调整文件夹顺序" aria-hidden="true"></span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
               {{ group.name }}
-              <small>{{ group.items.length }} 份</small>
+              <small v-if="incomplete">{{ group.items.length ? '已加载 ' + group.items.length + ' 份' : '数量待确认' }}</small>
+              <small v-else>{{ group.items.length }} 份</small>
               <button v-if="group.folder" type="button" class="rename-folder"
                 :aria-label="`重命名此文件夹，${group.name}`"
                 @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
             </summary>
 
-            <p v-if="!group.items.length" class="no-files" v-bind="emptyAttrs(group.folder?.id ?? null)">暂无资料</p>
+            <p v-if="!incomplete && !group.items.length" class="no-files" v-bind="emptyAttrs(group.folder?.id ?? null)">暂无资料</p>
             <template v-for="doc in group.open ? group.items : []" :key="materialKey(doc)">
               <div v-if="doc.id" class="section imported-row"
                 v-bind="rowAttrs(doc, group.folder?.id ?? null)">
@@ -128,7 +132,7 @@
         </details>
         <DocumentCacheManager :folders="folders" :documents="studyDocuments"
                               :pending="folderLoading || documentLoading"
-                              :unavailable="!!(folderError || documentError)" />
+                              :unavailable="folderFailed || documentFailed" />
 
         <p v-if="loading || documentLoading || folderLoading" class="loading" role="status">加载中…</p>
       </div>
@@ -308,8 +312,16 @@ const importLabel = ref('')
 
 const folders = ref([])
 const folderLoading = ref(true)
-const folderError = ref('')
-const canAddMaterial = computed(() => !folderLoading.value && !folderError.value)
+const folderFailed = ref(false)
+const documentFailed = ref(false)
+const chapterFailed = ref(false)
+const failedLists = computed(() => [
+  folderFailed.value && '文件夹',
+  documentFailed.value && 'PDF / PPT 资料',
+  chapterFailed.value && '章节资料'
+].filter(Boolean))
+const incomplete = computed(() => loading.value || documentLoading.value || folderLoading.value || failedLists.value.length > 0)
+const canAddMaterial = computed(() => !folderLoading.value && !folderFailed.value)
 const alphabeticalFolders = computed(() => [...folders.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
@@ -326,7 +338,7 @@ const { ordered, sortedFolders, rowAttrs, folderAttrs, emptyAttrs } = useLibrary
     toggled.value.set(folderId || 'root', true)
   },
   e => { if (!redirectOn401(e, router, route)) documentStatus.value = typeof e === 'string' ? e : messageOf(e, '资料移动失败') },
-  () => folderLoading.value || documentLoading.value || loading.value,
+  () => incomplete.value,
   alphabeticalFolders)
 const groupedDocuments = computed(() => {
   const groups = new Map()
@@ -366,16 +378,36 @@ function remember(id, event) {
   try { sessionStorage.setItem(scrollKey('expand:' + id), String(event.target.open)) } catch { /* 可选偏好 */ }
 }
 
-async function loadFolders() {
+// Retry only idempotent list reads. Keep the other sources visible during recovery.
+async function readList(fetchList, target, pending, failed) {
+  pending.value = true
+  failed.value = false
   try {
-    folders.value = await listMaterialFolders()
-  } catch (e) {
-    if (!redirectOn401(e, router, route)) {
-      folderError.value = messageOf(e, '文件夹加载失败，请稍后重试')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        target.value = await fetchList()
+        return
+      } catch (e) {
+        if (redirectOn401(e, router, route)) return
+        const status = e.response?.status
+        if (attempt || (status && status < 500)) {
+          failed.value = true
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, 600))
+      }
     }
   } finally {
-    folderLoading.value = false
+    pending.value = false
   }
+}
+const loadFolders = () => readList(listMaterialFolders, folders, folderLoading, folderFailed)
+const loadStudyDocuments = () => readList(listStudyDocuments, studyDocuments, documentLoading, documentFailed)
+const load = () => readList(listDocuments, docs, loading, chapterFailed)
+function retryLists() {
+  if (folderFailed.value) loadFolders()
+  if (documentFailed.value) loadStudyDocuments()
+  if (chapterFailed.value) load()
 }
 
 const organizerDialog = ref(null)
@@ -465,18 +497,6 @@ async function saveOrganizer() {
     organizerBusy.value = false
   }
   closeOrganizer()
-}
-
-async function loadStudyDocuments() {
-  try {
-    studyDocuments.value = await listStudyDocuments()
-  } catch (e) {
-    if (!redirectOn401(e, router, route)) {
-      documentError.value = messageOf(e, '已导入的 PDF 和 PPT 加载失败')
-    }
-  } finally {
-    documentLoading.value = false
-  }
 }
 
 const deleteDialog = ref(null)
@@ -621,17 +641,6 @@ function stopElapsed() {
   if (elapsedTimer) {
     clearInterval(elapsedTimer)
     elapsedTimer = null
-  }
-}
-
-async function load() {
-  try {
-    docs.value = await listDocuments()
-  } catch (e) {
-    if (redirectOn401(e, router, route)) return
-    error.value = messageOf(e, '资料加载失败，请稍后重试')
-  } finally {
-    loading.value = false
   }
 }
 

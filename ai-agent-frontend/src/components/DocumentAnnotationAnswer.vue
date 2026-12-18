@@ -1,8 +1,16 @@
 <template>
-  <div class="document-answer" v-html="html"></div>
+  <div class="document-answer">
+    <template v-for="(block,i) in blocks" :key="i">
+      <StudyWidget v-if="block.type === 'widget'" :key="block.text" :widget="block.widget" />
+      <div v-else v-html="block.html"></div>
+    </template>
+  </div>
 </template>
 
 <script setup>
+import StudyWidget from './StudyWidget.vue'
+import { answerBlocks } from '../utils/widgets.js'
+
 import { computed } from 'vue'
 import { answerMarkdown as markdown } from '../utils/markdown.js'
 import DOMPurify from 'dompurify'
@@ -12,8 +20,10 @@ const props = defineProps({
   text: { type: String, required: true },
   quotes: { type: Array, default: () => [] }
 })
-const html = computed(() => {
-  const safe = DOMPurify.sanitize(markdown.parse(props.text), {
+const blocks = computed(() => answerBlocks(props.text).map(block =>
+  block.type === 'widget' ? block : { ...block, html: render(block.text) }))
+function render(text) {
+  const safe = DOMPurify.sanitize(markdown.parse(text), {
     USE_PROFILES: { html: true, mathMl: true },
     FORBID_TAGS: ['img', 'audio', 'video', 'form', 'input', 'button'],
     FORBID_ATTR: ['style']
@@ -39,7 +49,7 @@ const html = computed(() => {
     }))
   }
   return container.innerHTML
-})
+}
 </script>
 
 <style scoped>

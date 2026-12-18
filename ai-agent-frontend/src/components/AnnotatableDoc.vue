@@ -9,7 +9,8 @@
       </div>
 
       <div v-if="editing" class="doc-edit">
-        <textarea
+        <WidgetEditor v-if="blocks.some(b => b.component)" v-model="draft" />
+        <textarea v-else
           v-model="draft"
           class="body-textarea"
           spellcheck="false"
@@ -30,7 +31,8 @@
           :data-block-key="b.key"
         >
           <span v-if="b.count > 0 && b.hits === 0" class="block-badge">{{ b.count }} 条批注</span>
-          <div class="doc-block" v-html="b.html"></div>
+          <StudyWidget v-if="b.component" :key="b.text" :widget="b.component.widget" />
+          <div v-else class="doc-block" v-html="b.html"></div>
         </div>
       </div>
     </section>
@@ -113,6 +115,10 @@
 </template>
 
 <script setup>
+import StudyWidget from './StudyWidget.vue'
+import WidgetEditor from './WidgetEditor.vue'
+import { answerBlocks } from '../utils/widgets.js'
+
 import AnnotationLinks from './AnnotationLinks.vue'
 import DocumentAnnotationAnswer from './DocumentAnnotationAnswer.vue'
 const browser = typeof window !== 'undefined'
@@ -169,6 +175,10 @@ const renderedBlocks = computed(() => {
     const quotes = anns
       .filter(a => a.parentId == null && !a.stale && a.groupKey === b.key)
       .map(a => a.quote)
+    if (/^ {0,3}`{3,}\s*study-widget/.test(b.text)) {
+      const component = answerBlocks(b.text)[0]
+      if (component?.type === 'widget') return { ...b, component, count: quotes.length, hits: 0 }
+    }
     const { html, hits } = highlightBlock(b.html, quotes)
     return { key: b.key, html, count: quotes.length, hits }
   })
