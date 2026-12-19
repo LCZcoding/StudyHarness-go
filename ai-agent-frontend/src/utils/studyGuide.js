@@ -30,13 +30,15 @@ export async function analyze(mode,text,instruction,signal,image='') {
   return request.post('/study-guides/analyze',{mode,text,instruction,image},{signal,timeout:190000})
 }
 
+class InvalidModelArray extends Error {}
+
 function array(text) {
   const raw=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')
   try {
     const value=JSON.parse(raw)
     if (Array.isArray(value)) return value
   } catch { /* keep completed batches */ }
-  throw Error('模型返回的结构不完整，可继续重试当前批次')
+  throw new InvalidModelArray('模型返回的结构不完整，可继续重试当前批次')
 }
 
 const clean = text => text.replace(/\[header\]|\[footer\]/gi,'').split('\n')
@@ -165,21 +167,45 @@ async function processFile(guide,file,index,signal,progress,checkpoint) {
 
 // Compare compact titles and exercise signatures across files, not entire source PDFs.
 async function compare(body,signal,progress,checkpoint) {
-  const topics=body.points.map((p,id)=>({id,title:p.title.slice(0,90),question:p.exercise.slice(0,150)}))
+  const topics=body.points.map((p,id)=>({id,title:p.title.slice(0,90),question:(p.exercise || "").slice(0,150)}))
   topics.sort((a,b)=>Number(!!b.question)-Number(!!a.question)||a.title.localeCompare(b.title,'zh-CN'))
   body.compared ||= 0
-  while (body.compared<topics.length) {
-    const batch=topics.slice(body.compared,body.compared+100)
-    if (batch.length<2) break
-    progress('比对知识点与重复题型 · '+(body.compared+batch.length)+' / '+topics.length)
-    const links=array(await analyze('compare',JSON.stringify(batch),body.instruction,signal))
+  let size=100
+  while (topics.length-body.compared>=2) {
+    const remaining=topics.length-body.compared
+    const count=remaining===size+1 ? size-1 : Math.min(size,remaining)
+    const batch=topics.slice(body.compared,body.compared+count)
+    let links
+    // Retry the same range twice, then reduce the window without advancing the cursor.
+    for (let attempt=0; ; attempt++) {
+      signal.throwIfAborted()
+      progress('比对知识点与重复题型 · 本批 '+count+' 个'+(attempt?' · 重试 '+attempt+'/2':''))
+      try {
+        links=array(await analyze('compare',JSON.stringify(batch),body.instruction,signal))
+        break
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!(error instanceof InvalidModelArray)) throw error
+        if (attempt<2) continue
+        if (count<=25) throw error
+        size=Math.max(25,Math.ceil(count/2))
+        break
+      }
+    }
+    if (!links) continue
+    signal.throwIfAborted()
+    const start=body.links.length
     for (const link of links) {
       if (!['同题复现','同类题型','知识关联'].includes(link?.kind) || !Array.isArray(link.ids)) continue
       const ids=[...new Set(link.ids.filter(id=>batch.some(t=>t.id===id)))]
       if (ids.length>=2) body.links.push({kind:link.kind,reason:String(link.reason||''),ids})
     }
     body.compared+=batch.length
-    await checkpoint()
+    try { await checkpoint() } catch (error) {
+      body.links.length=start
+      body.compared-=batch.length
+      throw error
+    }
   }
 }
 
@@ -208,8 +234,23 @@ async function runBatches(guide,signal,progress) {
     await processFile(guide,file,i,signal,progress,checkpoint)
   }
   if (!body.points.length) throw Error('未提取到有效知识点，请检查源文件')
+  signal.throwIfAborted()
+  // Publish both reading views independently of optional cross-file comparisons.
+  if (!guide.complete) {
+    guide.complete=true
+    body.comparisonPending=body.points.length-(body.compared||0)>1
+    try { await checkpoint() } catch (error) {
+      guide.complete=false
+      delete body.comparisonPending
+      throw error
+    }
+  }
+  if (!body.comparisonPending) return
   await compare(body,signal,progress,checkpoint)
   signal.throwIfAborted()
-  guide.complete=true
-  try { await checkpoint() } catch(e) { guide.complete=false;throw e }
+  body.comparisonPending=false
+  try { await checkpoint() } catch (error) {
+    body.comparisonPending=true
+    throw error
+  }
 }

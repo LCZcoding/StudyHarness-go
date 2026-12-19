@@ -70,11 +70,11 @@ onUnmounted(hideTip)
       </RouterLink>
     </span>
     <span v-else-if="group.items.length && ready" class="create-set">
-      <button v-for="f in formats" :key="f.view" :class="['make', f.view]" type="button"
-        :disabled="disabled" v-bind="tipAttrs(f)"
-        @click.stop.prevent="$emit('start', f.view)">
+      <button class="make notes" type="button"
+        :disabled="disabled" v-bind="tipAttrs(formats[0])"
+        @click.stop.prevent="$emit('start', 'notes')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
-        生成{{ f.name }}
+        <span>根据文件生成知识点和思维导图<wbr>（该功能会大量消耗token）</span>
       </button>
     </span>
   </span>
@@ -146,7 +146,7 @@ button, .read {
   cursor: pointer;
 }
 .make {
-  background: color-mix(in srgb, var(--tone) 8%, white);
+  white-space: normal; padding-block: 6px;  background: color-mix(in srgb, var(--tone) 8%, white);
   border-color: color-mix(in srgb, var(--tone) 28%, white);
 }
 .read { background: var(--tone); border-color: transparent; color: white; border-radius: 24px; }
@@ -160,7 +160,8 @@ button:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 700px) {
   .folder-actions { display: contents; }
   .rename { grid-column: 2; grid-row: 1; }
-  .create-set, .read-set { grid-column: 1 / -1; display: grid; grid-template-columns: 1.1fr 1fr; }
+  .create-set { grid-column: 1 / -1; }
+  .read-set { grid-column: 1 / -1; display: grid; grid-template-columns: 1.1fr 1fr; }
   button, .read { font-size: 12px; padding-inline: 3px; gap: 3px; }
   svg { width: 13px; height: 13px; }
 }
