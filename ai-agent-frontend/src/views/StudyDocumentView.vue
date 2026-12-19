@@ -257,20 +257,40 @@ let wheelDistance = 0
 let turnedDirection = 0
 
 async function openPreview(document, userId, signal) {
+  const started = performance.now()
   const [renderer, cached] = await Promise.all([import('../utils/pdfPreview.js'), loadCachedDocument(userId, document.id)])
   signal.throwIfAborted()
   const source = cached ? await cached.arrayBuffer() : studyPdfUrl(document.id)
+  const opening = performance.now()
+  const origin = cached ? '本地缓存' : '网络'
   const pdf = await renderer.openPdf(source, signal, cacheProgress)
   signal.throwIfAborted()
+  console.info('[PDF] 文档就绪', origin, {
+    准备耗时ms: Math.round(opening - started),
+    初始化和解析含等数据ms: Math.round(performance.now() - opening)
+  })
   pdfDownload.value = null
-  // 先开始绘制当前页，再在后台保存完整副本，慢网下仍能按范围读取。
-  if (!cached && userId) {
-    pdf.getData().then(data => saveCachedDocument(userId, document, new Blob([data], { type: 'application/pdf' }),
-      () => !signal.aborted && currentUserId.value === userId)).catch(() => {
-      if (!signal.aborted) cacheNotice.value = '无法将预览存入浏览器，本次仍可在线阅读。'
-    })
+  // getDownloadInfo 只等待 PDF.js 自然下载完成，提前调用 getData 会强制请求所有缺失块。
+  const downloaded = cached ? null : pdf.getDownloadInfo().then(({ length }) => {
+    if (!signal.aborted) console.info('[PDF] 完整下载', { bytes: length, 从打开到下载完成ms: Math.round(performance.now() - opening) })
+    return true
+  }).catch(() => false)
+  let saving = false
+  async function cacheAfterDisplay() {
+    if (!downloaded || !userId || saving) return
+    saving = true
+    const canSave = () => !signal.aborted && currentUserId.value === userId
+    try {
+      const complete = await downloaded
+      if (!canSave()) return
+      if (!complete) throw new Error('PDF 下载未完成')
+      const data = await pdf.getData()
+      if (canSave()) await saveCachedDocument(userId, document, new Blob([data], { type: 'application/pdf' }), canSave)
+    } catch {
+      if (canSave()) cacheNotice.value = '无法将预览存入浏览器，本次仍可在线阅读。'
+    }
   }
-  return renderer.createPdfPageReader(pdf, signal)
+  return { reader: renderer.createPdfPageReader(pdf, signal), cacheAfterDisplay }
 
   function cacheProgress({ loaded, total }) {
     if (!signal.aborted && !pageCanvas.value) pdfDownload.value = { loaded, total }
@@ -437,13 +457,20 @@ watch([() => detail.value?.id, page], ([documentId, number], _, onCleanup) => {
     }
   }
   startPreviewNotice()
-  pdfReader.then(async reader => {
+  const requestedAt = performance.now()
+  pdfReader.then(async ({ reader, cacheAfterDisplay }) => {
     if (signal.aborted) return
+    const readyAt = performance.now()
     const canvas = await reader.show(number)
     if (signal.aborted) return
     await showPage(reader, number, canvas, signal, startAtBottom)
     if (signal.aborted) return
     finishPreview()
+    console.info('[PDF] 页面显示', number, {
+      等待阅读器ms: Math.round(readyAt - requestedAt),
+      翻页到显示ms: Math.round(performance.now() - requestedAt)
+    })
+    void cacheAfterDisplay()
     void reader.warmNext(number)
     try {
       const { text, boxes } = await reader.textLayer(number)

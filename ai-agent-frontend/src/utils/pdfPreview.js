@@ -27,8 +27,12 @@ export function openPdf(source, signal, onProgress) {
 }
 
 export async function renderPdfPage(pdf, number, signal, targetWidth = 0) {
+  const started = performance.now()
   const page = await pdf.getPage(number)
   signal.throwIfAborted()
+  const rendering = performance.now()
+  const kind = targetWidth ? '高清' : '预览'
+  console.info('[PDF] 获取页面', number, kind, { 耗时ms: Math.round(rendering - started) })
   const size = page.getViewport({ scale: 1 })
   const longest = Math.max(size.width, size.height)
   // 仅当前页按屏幕密度重绘，限制大屏、高倍缩放时的画布内存。
@@ -44,6 +48,7 @@ export async function renderPdfPage(pdf, number, signal, targetWidth = 0) {
   signal.addEventListener('abort', cancel, { once: true })
   try {
     await task.promise
+    console.info('[PDF] 绘制完成', number, kind, { 耗时ms: Math.round(performance.now() - rendering) })
     return canvas
   } finally {
     signal.removeEventListener('abort', cancel)
@@ -121,6 +126,7 @@ export function createPdfPageReader(pdf, signal) {
       signal.throwIfAborted()
       activePage = number
       const ready = previews.get(number)?.rendered
+      console.info('[PDF] 请求页面', number, ready ? '命中缓存' : previews.has(number) ? '等待预加载' : '新请求')
       for (const [pendingPage, entry] of previews) {
         if (!entry.rendered && pendingPage !== number && (!ready || pendingPage < number || pendingPage > number + PDF_LOOKAHEAD)) {
           discard(pendingPage, entry)
