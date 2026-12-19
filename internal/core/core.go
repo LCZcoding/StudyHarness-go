@@ -45,6 +45,7 @@ func Register(api *gin.RouterGroup, app *platform.App) {
 	settings := api.Group("/settings/ai")
 	platform.GET(settings, "", h.aiSettings)
 	settings.PUT("/key", platform.HTTP(h.saveDeepSeekKey))
+	settings.POST("/key/test", platform.HTTP(h.testDeepSeekKey))
 	settings.DELETE("/key", platform.HTTP(h.removeDeepSeekKey))
 	api.GET("/ai/browser-model", platform.HTTP(app.ServeBrowserModel))
 

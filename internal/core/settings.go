@@ -34,6 +34,14 @@ func (h handlers) aiSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
+	h.handleDeepSeekKey(w, r, false)
+}
+
+func (h handlers) testDeepSeekKey(w http.ResponseWriter, r *http.Request) {
+	h.handleDeepSeekKey(w, r, true)
+}
+
+func (h handlers) handleDeepSeekKey(w http.ResponseWriter, r *http.Request, testOnly bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	userID, ok := h.settingsUser(w, r)
 	if !ok {
@@ -48,6 +56,7 @@ func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		Target      string                  `json:"target"`
 		Key         string                  `json:"key"`
 		StorageMode platform.KeyStorageMode `json:"storageMode"`
 	}
@@ -55,7 +64,17 @@ func (h handlers) saveDeepSeekKey(w http.ResponseWriter, r *http.Request) {
 	if !platform.Decode(w, r, &input) {
 		return
 	}
-	if err := h.app.SaveDeepSeekKey(r.Context(), userID, input.Key, input.StorageMode); err != nil {
+	var err error
+	if testOnly {
+		if input.StorageMode != "" || (input.Target != "draft" && input.Target != "session") || (input.Target == "session" && input.Key != "") {
+			platform.Error(w, http.StatusBadRequest, "请指定要测试的新 Key 或当前会话 Key")
+			return
+		}
+		err = h.app.TestDeepSeekKey(r.Context(), userID, input.Key, input.Target == "session")
+	} else {
+		err = h.app.SaveDeepSeekKey(r.Context(), userID, input.Key, input.StorageMode)
+	}
+	if err != nil {
 		writeKeyError(w, err)
 		return
 	}

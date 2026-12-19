@@ -19,6 +19,7 @@ func apiIndex(routes []apiRoute) map[string]any {
 		"post /auth/register":                          jsonBody("username password captchaId captchaAnswer", "username:s password:s captchaId:s captchaAnswer:s"),
 		"post /auth/captcha":                           jsonBody("purpose", "purpose:s"),
 		"put /settings/ai/key":                         jsonBody("key", "key:s storageMode:s"),
+		"post /settings/ai/key/test":                   jsonBody("target", "target:s key:s"),
 		"post /conversations":                          jsonBody("mode", "mode:s"),
 		"post /ai/chat/stream":                         jsonBody("conversationId message", "conversationId:u message:s useRag:b useTools:b asNote:b"),
 		"post /notes/{messageId}":                      jsonBody("title", "title:s folderId:i"),
@@ -78,6 +79,9 @@ func apiIndex(routes []apiRoute) map[string]any {
 		if route.method == "put" && route.path == "/settings/ai/key" {
 			operation["description"] = "要求 HTTPS。仅接受当前登录会话使用的临时 Key，storageMode 可以省略或设为 session。浏览器长存和直连由客户端管理。"
 			responses["409"] = map[string]any{"description": "需要确认移除账号已记住的 Key"}
+		}
+		if route.path == "/settings/ai/key/test" {
+			operation["description"] = "要求 HTTPS。target=draft 时提供 key，target=session 时仅测试当前会话的 Key。发起一次短模型调用，不保存。"
 		}
 		params := make([]map[string]any, 0)
 		for _, segment := range strings.Split(route.path, "/") {
@@ -178,6 +182,7 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"get", "/auth/session", "恢复当前登录会话", "200", false, false},
 		{"get", "/settings/ai", "查询账号模型配置状态", "200", false, false},
 		{"put", "/settings/ai/key", "验证并保存 DeepSeek API Key", "204", false, false},
+		{"post", "/settings/ai/key/test", "测试 DeepSeek 模型连通性", "204", false, false},
 		{"delete", "/settings/ai/key", "清除 DeepSeek API Key", "204", false, false},
 		{"post", "/conversations", "新建会话", "201", false, false},
 		{"get", "/conversations", "查询会话列表", "200", false, false},

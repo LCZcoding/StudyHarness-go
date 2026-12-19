@@ -61,6 +61,34 @@ export async function recognizeFile(file, signal) {
   return response.json()
 }
 
+// 未传入草稿时只读取当前账号的本机 Key，不刷新过期时间。
+export async function testBrowserKey(draft) {
+  const key = draft === undefined ? readBrowserKey()?.key : draft
+  if (location.protocol !== 'https:' || !key || !/^[!-~]{1,512}$/.test(key)) {
+    throw new BrowserKeyError('请通过 HTTPS 填写有效的 DeepSeek API Key。')
+  }
+  const signal = AbortSignal.timeout(15000)
+  try {
+    const response = await callDeepSeek('/chat/completions', key, {
+      method: 'POST', signal,
+      body: JSON.stringify({
+        model: 'deepseek-flash', messages: [{ role: 'user', content: 'Reply OK' }],
+        max_tokens: 8, thinking: { type: 'disabled' }
+      })
+    })
+    if ([401, 403].includes(response.status)) throw new BrowserKeyError('DeepSeek API Key 无效或权限不足，请检查密钥。')
+    if (response.status === 402) throw new BrowserKeyError('DeepSeek 账户余额不足，请充值后重试。')
+    if (response.status === 429) throw new BrowserKeyError('DeepSeek 请求过于频繁，请稍后重试。')
+    if (!response.ok) throw new BrowserKeyError('DeepSeek 服务暂时不可用，请稍后重试。')
+    const data = await response.json()
+    const content = data?.choices?.[0]?.message?.content
+    if (typeof content !== 'string' || !content.trim()) throw new BrowserKeyError('DeepSeek 未返回有效回复，请重试。')
+  } catch (e) {
+    if (e instanceof BrowserKeyError) throw e
+    throw new BrowserKeyError(signal.aborted ? '连接 DeepSeek 超时，请重试。' : '浏览器无法完成测试，请检查网络后重试。')
+  }
+}
+
 export async function saveBrowserKey(key, clearSessionKey) {
   const name = storageName()
   if (location.protocol !== 'https:' || !/^[!-~]{1,512}$/.test(key)) {

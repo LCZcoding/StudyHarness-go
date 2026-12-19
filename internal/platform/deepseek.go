@@ -48,9 +48,59 @@ func (s *DeepSeekKeys) client(key string) *Client {
 	}
 }
 
-func (s *DeepSeekKeys) validate(ctx context.Context, key string) error {
+func checkKeyFormat(key string) error {
 	if len(key) == 0 || len(key) > 512 || strings.ContainsFunc(key, func(r rune) bool { return r < '!' || r > '~' }) {
 		return modelAccessError{http.StatusBadRequest, "请输入有效的 DeepSeek API Key 格式"}
+	}
+	return nil
+}
+
+// TestDeepSeekKey 只发送固定短提示，不写会话，也不把模型回复返回给客户端。
+func (a *App) TestDeepSeekKey(ctx context.Context, userID, key string, saved bool) error {
+	current, err := lockKeySession(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if saved {
+		key = current.deepSeekKey
+	}
+	current.mu.Unlock()
+	if saved && key == "" {
+		return modelAccessError{http.StatusPreconditionRequired, "当前会话未配置 Key，请重新填写"}
+	}
+	key = strings.TrimSpace(key)
+	if err := checkKeyFormat(key); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	res, err := a.DeepSeekKeys.client(key).post(ctx, "/chat/completions", map[string]any{
+		"model": deepSeekModel, "messages": []Message{{Role: "user", Content: "Reply OK"}},
+		"max_tokens": 8, "thinking": map[string]string{"type": "disabled"},
+	})
+	var reply modelEnvelope
+	if err == nil {
+		defer res.Body.Close()
+		err = readJSON(res.Body, &reply)
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return modelAccessError{http.StatusGatewayTimeout, "连接 DeepSeek 超时，请稍后重试"}
+	}
+	if _, _, ok := ModelAccessError(err); ok {
+		return err
+	}
+	if res == nil {
+		return modelAccessError{http.StatusBadGateway, "无法连接 DeepSeek，请稍后重试"}
+	}
+	if err != nil || len(reply.Choices) == 0 || strings.TrimSpace(reply.Choices[0].Message.Content) == "" {
+		return modelAccessError{http.StatusBadGateway, "DeepSeek 未返回有效回复，请重试"}
+	}
+	return nil
+}
+
+func (s *DeepSeekKeys) validate(ctx context.Context, key string) error {
+	if err := checkKeyFormat(key); err != nil {
+		return err
 	}
 	verifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
