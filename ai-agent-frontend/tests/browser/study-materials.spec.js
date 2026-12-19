@@ -694,7 +694,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
 
 test('章节资料删除须二次确认，并关闭其他标签页里同一份资料的阅读页', async ({ page }) => {
   const state = await stubSite(page)
-  state.uploaded = { title: '公式复习' }
+  state.uploaded = { title: '公式复习', content: markdown }
   const reader = await page.context().newPage()
   const readerState = await stubSite(reader)
   readerState.uploaded = state.uploaded
