@@ -2,7 +2,7 @@
   <div class="document-answer">
     <template v-for="(block,i) in blocks" :key="i">
       <StudyWidget v-if="block.type === 'widget'" :key="block.text" :widget="block.widget" />
-      <div v-else v-html="block.html"></div>
+      <div v-else class="markdown-body" v-html="block.html"></div>
     </template>
   </div>
 </template>
@@ -56,11 +56,8 @@ function render(text) {
 .document-answer { white-space: normal; }
 .document-answer :deep(.math-incomplete) { margin: .5em 0; overflow-wrap: anywhere; }
 .document-answer :deep(.math-incomplete small) { display: block; color: var(--ui-ink-soft); }
-.document-answer :deep(p) { margin: 0 0 0.65em; }
-.document-answer :deep(p:last-child) { margin-bottom: 0; }
 .document-answer :deep(.quote-hit) { background: light-dark(#f4d693, #624b29); color: inherit; }
-.document-answer :deep(ol), .document-answer :deep(ul) { margin: 0.5em 0; padding-left: 1.4em; }
-.document-answer :deep(pre), .document-answer :deep(.math-block) {
+.document-answer :deep(.math-block) {
   display: block;
   max-width: 100%;
   overflow-x: auto;
