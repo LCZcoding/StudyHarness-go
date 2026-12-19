@@ -38,18 +38,11 @@
           <details v-for="group in directory" :key="group.id" class="branch" :data-folder="group.id"
             :open="group.open" @toggle="remember(group.id, $event)">
             <summary v-bind="folderAttrs(group.folder)">
-              <span class="folder-row">
-                <span class="folder-name">
-                  <span v-if="group.folder" class="library-grip" title="拖动调整文件夹顺序" aria-hidden="true"></span>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
-                  {{ group.name }}
-                  <small v-if="incomplete">{{ group.items.length ? '已加载 ' + group.items.length + ' 份' : '数量待确认' }}</small>
-                  <small v-else>{{ group.items.length }} 份</small>
-                </span>
+              <FolderLabel :name="group.name" :count="group.items.length" :incomplete="incomplete" :grip="!!group.folder">
                 <FolderActions :group="group" :guides="launcher?.byFolder.get(group.id)"
                   :ready="launcher?.ready" :disabled="incomplete || launcher?.busy" @start="launcher.start(group, $event)"
                   @rename="editFolder(group.folder)" />
-              </span>
+              </FolderLabel>
             </summary>
             <details v-if="launcher?.byFolder.get(group.id)?.history.length" class="versions">
               <summary>其他版本与未完成任务 · {{ launcher.byFolder.get(group.id).history.length }}</summary>
@@ -279,6 +272,7 @@
 
 <script setup>
 import { duration, loadTimes } from '../utils/readingTime.js'
+import FolderLabel from '../components/FolderLabel.vue'
 import FolderActions from '../components/FolderActions.vue'
 import GuideLauncher from '../components/GuideLauncher.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -836,6 +830,7 @@ onBeforeUnmount(stopElapsed)
 onBeforeUnmount(() => stopDocumentEvents?.())
 </script>
 
+<style scoped src="../utils/folderRows.css"></style>
 <style scoped>
 .import-overlay {position:fixed;inset:0;background:#1115;z-index:1000;display:grid;place-items:center}
 .import-overlay div {background:var(--ui-surface);padding:32px;border-radius:18px;display:grid;justify-items:center;gap:12px;max-width:min(90vw,430px);overflow-wrap:anywhere}
@@ -984,19 +979,7 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .directory > summary { line-height: 32px; }
 .folder-tools { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
 .folder-tools { position: absolute; right: 16px; top: 16px; }
-.branch { margin: 12px 0 0 14px; border-top: 1px solid var(--line); padding: 16px 0 4px; }
-.branch summary { font-size: 15px; }
-.branch svg { vertical-align: -4px; margin: 0 6px; }
-.branch small { color: var(--ink-soft); margin-left: 8px; font-weight: 400; }
 .no-files { margin: 14px 0 0 18px; }
-.folder-row { display: inline-flex; align-items: center; vertical-align: middle; width: calc(100% - 22px); flex-wrap: wrap; gap: 10px 16px; }
-.folder-name { line-height: 32px; min-width: 0; overflow-wrap: anywhere; }
-.branch > summary { display: flex; align-items: flex-start; }
-.branch > summary::before { content: '▶'; width: 16px; flex: none; font-size: 12px; line-height: 32px; }
-.branch[open] > summary::before { content: '▼'; }
-@media (max-width: 700px) {
-  .branch .folder-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; width: calc(100% - 16px); }
-}
 .versions { margin: 12px 0 4px 20px; color: var(--ink-soft); }
 .versions summary { font-weight: 500; font-size: 13px; }
 .versions a { display: block; margin: 8px 0; color: var(--ui-accent); font-size: 13px; }
