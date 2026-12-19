@@ -1,5 +1,18 @@
 import request from './request.js'
-import { getBrowserKeyExpiry, keyAccountHeaders, removeBrowserKey, saveBrowserKey } from './browserKey.js'
+import { getBrowserKeyExpiry, keyAccountHeaders, removeBrowserKey, saveBrowserKey, testBrowserKey } from './browserKey.js'
+
+export async function testDeepSeekKey(mode, draft) {
+  const headers = keyAccountHeaders()
+  if (mode === 'browser') {
+    await request.get('/settings/ai', { headers })
+    if (headers['X-Study-Settings-Account'] !== keyAccountHeaders()['X-Study-Settings-Account']) {
+      throw new Error('Account changed')
+    }
+    return testBrowserKey(draft)
+  }
+  const body = draft === undefined ? { target: 'session' } : { target: 'draft', key: draft }
+  await request.post('/settings/ai/key/test', body, { headers, timeout: 20000 })
+}
 
 export async function getAISettings() {
   const settings = await request.get('/settings/ai', { headers: keyAccountHeaders() })
