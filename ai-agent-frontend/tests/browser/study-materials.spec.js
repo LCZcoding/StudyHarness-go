@@ -673,6 +673,52 @@ test('原页划词请求带上同页文字和准确偏移', async ({ page }) => 
   })
 })
 
+for (const delayDownload of [false, true]) {
+  test('PDF 缓存时序：' + (delayDownload ? '页面先显示' : '小文件先下载'), async ({ page }) => {
+    const state = await stubSite(page)
+    const logs = []
+    page.on('console', msg => logs.push(msg.text()))
+    await page.addInitScript(delay => {
+      window.cacheReads = []
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args)
+          this.addEventListener('message', event => {
+            if (event.data?.action !== 'DataLoaded' || !delay) return
+            event.stopImmediatePropagation()
+            window.releaseDownload = () => {
+              delay = false
+              this.dispatchEvent(new MessageEvent('message', { data: event.data }))
+            }
+          })
+        }
+        postMessage(message, ...args) {
+          if (message?.action === 'GetData') window.cacheReads.push(!!document.querySelector('.sheet canvas'))
+          return super.postMessage(message, ...args)
+        }
+      }
+    }, delayDownload)
+    await page.goto('/materials')
+    await page.getByRole('link', { name: '开始阅读源文件' }).click()
+    await expect(page.locator('.sheet canvas')).toBeVisible()
+    if (delayDownload) {
+      await page.waitForFunction(() => !!window.releaseDownload)
+      expect(await page.evaluate(() => window.cacheReads)).toEqual([])
+      await page.evaluate(() => window.releaseDownload())
+    }
+    await expect.poll(() => page.evaluate(() => window.cacheReads)).toEqual([true])
+    for (const stage of ['文档就绪', '完整下载', '获取页面', '绘制完成', '页面显示']) {
+      expect(logs.some(line => line.startsWith('[PDF] ' + stage))).toBeTruthy()
+    }
+    await page.getByRole('link', { name: '← 返回', exact: true }).click()
+    await page.locator('details.cache > summary').click()
+    await expect(page.locator('details.cache')).toContainText(filename)
+    await page.getByRole('link', { name: '开始阅读源文件' }).click()
+    await expect(page.locator('.sheet canvas')).toBeVisible()
+    expect(state.downloads).toBe(1)
+  })
+}
+
 test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服务器原件均不清理缓存', async ({ page }) => {
   const state = await stubSite(page)
   await page.goto('/materials')
