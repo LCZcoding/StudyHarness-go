@@ -1,0 +1,116 @@
+.markdown-body {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.markdown-body p {
+  margin: 0 0 var(--md-gap, 10px);
+}
+.markdown-body:not(.doc-block) p:last-child,
+.markdown-body:not(.doc-block) ul:last-child,
+.markdown-body:not(.doc-block) ol:last-child,
+.markdown-body:not(.doc-block) pre:last-child {
+  margin-bottom: 0;
+}
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  margin: var(--md-heading-margin, 16px 0 8px);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ui-ink);
+}
+.markdown-body h1 { font-size: var(--md-heading, calc(18px + var(--md-heading-offset, 0px))); }
+.markdown-body h2 { font-size: var(--md-heading, calc(16px + var(--md-heading-offset, 0px))); }
+.markdown-body h3 { font-size: var(--md-heading, calc(15px + var(--md-heading-offset, 0px))); }
+.markdown-body h4 { font-size: var(--md-heading, calc(14px + var(--md-heading-offset, 0px))); }
+.markdown-body:not(.doc-block) :is(h1,h2,h3,h4,h5,h6):first-child {
+  margin-top: 2px;
+}
+.markdown-body strong {
+  color: var(--ui-ink);
+  font-weight: 700;
+}
+.markdown-body em {
+  color: var(--ui-ink-soft);
+}
+.markdown-body ul,
+.markdown-body ol {
+  margin: 0 0 var(--md-gap, 10px);
+  padding-left: 22px;
+}
+.markdown-body li {
+  margin: 4px 0;
+}
+.markdown-body li > p {
+  margin: 0;
+}
+/* 行内代码与代码块分开处理：行内不能有外框，代码块才需要横向滚动 */
+.markdown-body code {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: rgb(var(--ui-edge) / 0.05);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.markdown-body pre {
+  white-space: pre;
+  margin: 0 0 var(--md-gap, 10px);
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--ui-edge) / .18);
+  border-radius: 10px;
+  background: light-dark(#f7f7f8, #262932);
+  overflow-x: auto;
+}
+.markdown-body pre code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 12.8px;
+  line-height: 1.65;
+}
+.markdown-body blockquote {
+  margin: 0 0 var(--md-gap, 10px);
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--md-link, var(--ui-accent));
+  color: var(--ui-ink-soft);
+}
+.markdown-body table {
+  display: block;
+  width: 100%;
+  margin: 0 0 var(--md-gap, 10px);
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.markdown-body th,
+.markdown-body td {
+  padding: 7px 10px;
+  border: 1px solid rgb(var(--ui-edge) / .18);
+  text-align: left;
+  vertical-align: top;
+}
+.markdown-body th {
+  background: var(--ui-surface-soft);
+  color: var(--ui-ink);
+  font-weight: 700;
+}
+.markdown-body hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid rgb(var(--ui-edge) / .18);
+}
+.markdown-body a {
+  color: var(--md-link, var(--ui-accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown-body img {
+  max-width: 100%;
+  border-radius: 8px;
+}

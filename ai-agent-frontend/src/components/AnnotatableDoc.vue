@@ -32,7 +32,7 @@
         >
           <span v-if="b.count > 0 && b.hits === 0" class="block-badge">{{ b.count }} 条批注</span>
           <StudyWidget v-if="b.component" :key="b.text" :widget="b.component.widget" />
-          <div v-else class="doc-block" v-html="b.html"></div>
+          <div v-else class="doc-block markdown-body" v-html="b.html"></div>
         </div>
       </div>
     </section>
@@ -527,60 +527,11 @@ async function submitAsk() {
   background: light-dark(#faeeda, #373028);
   border-radius: var(--radius-pill);
 }
-/* v-html 产物要用 :deep 穿透 scoped */
-.doc-body :deep(p) { margin: 0 0 1.15em; overflow-wrap: anywhere; }
-.doc-body :deep(h1),
-.doc-body :deep(h2),
-.doc-body :deep(h3),
-.doc-body :deep(h4) {
-  margin: 1.6em 0 0.7em;
-  font-weight: 600;
-  line-height: 1.5;
-  color: var(--ink);
+.doc-block {
+  --md-gap: 1.15em;
+  --md-heading-margin: 1.6em 0 .7em;
+  --md-heading-offset: 4px;
 }
-.doc-body :deep(h1) { font-size: 22px; }
-.doc-body :deep(h2) { font-size: 20px; }
-.doc-body :deep(h3) { font-size: 18px; }
-.doc-body :deep(h4) { font-size: 16px; }
-.doc-body :deep(ul),
-.doc-body :deep(ol) { margin: 0 0 1.15em; padding-left: 1.5em; }
-.doc-body :deep(li) { margin: 0.35em 0; }
-.doc-body :deep(strong) { font-weight: 600; color: var(--ink); }
-.doc-body :deep(a) { color: var(--accent); }
-.doc-body :deep(blockquote) {
-  margin: 0 0 1.15em;
-  padding: 2px 0 2px 14px;
-  border-left: 3px solid var(--line);
-  color: var(--ink-soft);
-}
-.doc-body :deep(code) {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: rgb(var(--ui-edge) / 0.05);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
-}
-.doc-body :deep(pre) {
-  margin: 0 0 1.15em;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: light-dark(#f7f7f8, #262932);
-  overflow-x: auto;
-}
-.doc-body :deep(pre code) { padding: 0; background: none; }
-.doc-body :deep(table) {
-  display: block;
-  width: 100%;
-  margin: 0 0 1.15em;
-  border-collapse: collapse;
-  overflow-x: auto;
-  font-size: 14px;
-}
-.doc-body :deep(th),
-.doc-body :deep(td) { padding: 8px 12px; border: 1px solid var(--line); text-align: left; }
-.doc-body :deep(th) { background: light-dark(#f7f7f8, #262932); font-weight: 600; }
-/* 用户点名要的「引用在原文中的位置高亮配色」：与 T015 预览页同一套荧光黄 */
 .doc-body :deep(mark.quote-hit) {
   background: light-dark(#faeeda, #373028);
   color: light-dark(#854f0b, #efbd73);

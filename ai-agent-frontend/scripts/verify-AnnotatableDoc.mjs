@@ -347,7 +347,7 @@ try {
     assert.doesNotMatch(readonlyHtml, /<img src=x/)
     assert.match(readonlyHtml, /&lt;img/)
     assert.equal((docDescriptor.template.content.match(/v-html/g) || []).length, 1)
-    assert.match(docDescriptor.template.content, /class="doc-block" v-html="b\.html"/)
+    assert.match(docDescriptor.template.content, /class="doc-block markdown-body" v-html="b\.html"/)
     assert.doesNotMatch(cardDescriptor.template.content, /v-html/)
   })
   check('SSR 输出无占位符残留、无横向滚动用的固定宽布局', () => {

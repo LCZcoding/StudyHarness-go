@@ -185,7 +185,7 @@ async function stubSite(page) {
         }] : [])
       case '/api/knowledge-items/' + sectionID:
         return state.uploaded ? reply({
-          knowledgeItemId: sectionID, title: '公式复习', docTitle: '公式复习', content: markdown,
+          knowledgeItemId: sectionID, title: '公式复习', docTitle: '公式复习', content: state.uploaded.content,
           chars: markdown.length, sectionNo: 1
         }) : route.fulfill({ status: 403 })
       case '/api/knowledge-items/documents/' + sectionID:
@@ -694,7 +694,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
 
 test('章节资料删除须二次确认，并关闭其他标签页里同一份资料的阅读页', async ({ page }) => {
   const state = await stubSite(page)
-  state.uploaded = { title: '公式复习' }
+  state.uploaded = { title: '公式复习', content: markdown }
   const reader = await page.context().newPage()
   const readerState = await stubSite(reader)
   readerState.uploaded = state.uploaded
@@ -1285,4 +1285,82 @@ test('导航提示卡片支持悬停、键盘聚焦和关闭', async ({ page }) 
   await expect(tip).toContainText('待办')
   await page.keyboard.press('Tab')
   await expect(tip).toContainText('作答记录')
+})
+
+const comparison = [
+  '### 一个对照记法', '', '| |信号量（低级通信）|高级通信|', '|---|---|---|',
+  '|传什么|少量控制信息|大量数据|', '|谁管细节|用户自己设计同步与数据传递|操作系统（通信命令）|',
+  '|对用户|不透明|透明|', '|编程复杂度|高|大大降低|', '',
+  '> **透明** 表示系统封装细节。', '', '- 发送', '- 接收', '', '```', 'x'.repeat(120), '```'
+].join('\n')
+
+async function checkComparison(root) {
+  const table = root.locator('table')
+  await expect(table).toBeVisible()
+  await expect(table.locator('th')).toHaveText(['', '信号量（低级通信）', '高级通信'])
+  await expect(table.locator('tbody tr')).toHaveCount(4)
+  await expect(table.locator('tbody tr').nth(2).locator('td')).toHaveText(['对用户', '不透明', '透明'])
+  const cell = table.locator('td').first()
+  await expect(cell).toHaveCSS('border-left-style', 'solid')
+  await expect(cell).toHaveCSS('padding-left', '10px')
+  await expect(root.locator('blockquote strong')).toHaveText('透明')
+  await expect(root.locator('ul li')).toHaveText(['发送', '接收'])
+  await expect(root.locator('pre')).toHaveCSS('overflow-x', 'auto')
+  expect(await root.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+}
+
+test('Markdown 端到端：聊天分段响应', async ({ page }) => {
+  await stubSite(page)
+  await page.route('/api/conversations/demo/messages', r => r.fulfill({ json: { messages: [] } }))
+  await page.route('/api/ai/chat/stream', r => r.fulfill({
+    contentType: 'text/event-stream',
+    body: comparison.match(/[\s\S]{1,13}/g).map(text => 'event: delta\ndata: '+JSON.stringify({ text })+'\n\n').join('') +
+      'event: done\ndata: {"messageId":42}\n\n'
+  }))
+  await page.goto('/guide/demo')
+  await page.locator('.chat-room textarea').fill('对比两种通信')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await checkComparison(page.locator('.chat-room .text-seg.md'))
+})
+
+test('Markdown 端到端：导入后阅读正文', async ({ page }) => {
+  await stubSite(page)
+  await page.goto('/materials')
+  await page.locator('input[accept*=".md"]').setInputFiles({
+    name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(comparison)
+  })
+  await page.getByRole('button', { name: '确认导入' }).click()
+  await page.getByRole('button', { name: '开始阅读源文件' }).click()
+  await checkComparison(page.locator('.doc-body'))
+})
+
+test('Markdown 端到端：PDF 侧栏批注', async ({ page }) => {
+  await stubSite(page)
+  await page.route('**/annotations?**', r => r.fulfill({ json: [
+    { id: 1, blockKey: 'p-1-v', quote: '整页图像', question: '怎么记？', answer: comparison }
+  ] }))
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
+  await checkComparison(page.locator('[data-annotation-id="1"] .document-answer'))
+})
+
+test('Markdown 端到端：测验提交判分与求助', async ({ page }) => {
+  await stubSite(page)
+  await page.route('/api/quiz/conversations/demo', r => r.fulfill({ json: {
+    conversationId: 'demo', questions: [{ questionId: 1, kind: 'EXPLAIN', target: '通信', text: '比较通信方式' }]
+  } }))
+  await page.route('/api/quiz/1/attempt', r => r.fulfill({ json: {
+    verdict: 'PASS', attemptNo: 1, feedback: comparison
+  } }))
+  await page.route('/api/quiz/1/help', r => r.fulfill({
+    json: r.request().method() === 'GET' ? [] : { answer: comparison }
+  }))
+  await page.goto('/quiz/demo')
+  await page.locator('.q textarea').fill('高级通信对用户透明')
+  await page.getByRole('button', { name: '提交作答' }).click()
+  await checkComparison(page.locator('.feedback'))
+  await page.getByRole('button', { name: '求助' }).click()
+  await page.locator('.drawer input').fill('具体怎么区分？')
+  await page.getByRole('button', { name: '提问' }).click()
+  await checkComparison(page.locator('.drawer .ai .md'))
 })
