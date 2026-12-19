@@ -8,6 +8,105 @@ const markdown = '# 公式复习\n\n内联 $E=mc^2$，也可用 \\(x^2\\)。\n\n
   '$$\n\\frac{1}{2}\n$$\n\n\\[\n\\sum_{n=1}^{3} n\n\\]\n\n`$literal$`'
 const friendURL = 'https://www.bitfoundrynest.xyz/notes'
 
+test('资料列表超时时保留已加载资料，重试成功后才显示完整数量', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'ml', name: '机器学习' }]
+  let reads = 0
+  await page.route('/api/knowledge-items', route => {
+    if (++reads <= 2) return route.fulfill({ status: 500, json: { message: '服务异常' } })
+    return route.fulfill({ json: [{
+      documentId: sectionID, folderId: 'ml', docTitle: '梯度下降', sectionCount: 1, passedCount: 0,
+      sections: [{ knowledgeItemId: sectionID, title: '梯度下降', sectionNo: 1, chars: 20 }]
+    }] })
+  })
+  await page.goto('/materials')
+  await expect(page.getByRole('alert')).toContainText('章节资料未能加载')
+  expect(reads).toBe(2)
+  const folder = page.locator('[data-folder="ml"]')
+  await expect(folder).toContainText('数量待确认')
+  await expect(folder).not.toContainText('暂无资料')
+  await expect(page.locator('[data-folder="root"]')).toContainText('已加载 1 份')
+  await page.getByRole('button', { name: '重新加载失败项' }).click()
+  await expect(folder.locator('summary small')).toHaveText('1 份')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(reads).toBe(3)
+})
+
+const widget = (type, props = {}) => '```study-widget\n' + JSON.stringify({ version: 1, type, props }) + '\n```'
+
+test('聊天交互组件支持五种操作并隔离错误配置', async ({ page }) => {
+  await stubSite(page)
+  const content = [
+    '先试试', widget('quiz', { question:'选乙', options:['甲','乙'], answer:1 }),
+    widget('flashcard', { front:'正面', back:'背面' }),
+    widget('function_plot', { function:'sin' }), widget('gradient_descent'), widget('pca'),
+    widget('quiz'), '```study-widget\n{"version":1,"type":"quiz","question":"顶层题干","options":["是","否"],"answer":0}\n```', '后续文字'
+  ].join('\n\n')
+  await page.route('/api/conversations/demo/messages', route => route.fulfill({ json: { messages: [] } }))
+  await page.route('/api/ai/chat/stream', route => route.fulfill({
+    contentType:'text/event-stream',
+    body: [content.slice(0,30),content.slice(30)].map(text=>'event: delta\ndata: '+JSON.stringify({text})+'\n\n').join('')+
+      'event: done\ndata: {"messageId":42}\n\n'
+  }))
+  await page.goto('/guide/demo')
+  await page.locator('.chat-room textarea').fill('来个实验')
+  await page.getByRole('button', { name:'发送', exact:true }).click()
+  await expect(page.locator('.study-widget')).toHaveCount(7)
+  await expect(page.getByText('顶层题干')).toBeVisible()
+  await page.getByText('B · 乙').click()
+  await page.getByText('提交答案').first().click()
+  await expect(page.getByText(/回答正确/)).toBeVisible()
+  await page.locator('.flip').click()
+  await expect(page.locator('.flip')).toContainText('背面')
+  await page.getByText('单步执行').click()
+  await expect(page.getByText(/第 1 步 · x = 4/)).toBeVisible()
+  const curve = page.locator('.study-widget polyline').first()
+  const initial = await curve.getAttribute('points')
+  await page.getByRole('slider').first().press('ArrowRight')
+  await expect(curve).not.toHaveAttribute('points',initial)
+  await page.getByRole('slider').last().press('ArrowRight')
+  await expect(page.getByText(/投影角度/)).toContainText('1°')
+  await expect(page.getByText(/组件配置不完整/)).toBeVisible()
+  await expect(page.getByText('后续文字')).toBeVisible()
+})
+
+test('批注交互组件分块编辑、取消、移动、保存与追问', async ({ page }) => {
+  await stubSite(page)
+  const raw = widget('flashcard',{front:'正面',back:'背面'})
+  const root = { id:1, blockKey:'p-1-v',quote:'整页图像',question:'问题',answer:'前文\n\n'+raw+'\n\n后文' }
+  const child = { ...root,id:2,parentId:1,quote:'前文',answer:widget('pca') }
+  await page.route('**/annotations?**', route => route.fulfill({json:[root,child]}))
+  await page.route('**/annotations/1', route => {
+    root.answer = route.request().postDataJSON().answer
+    return route.fulfill({json:root})
+  })
+  await page.goto('/materials')
+  await page.getByRole('link',{name:'开始学习'}).click()
+  const card = page.locator('[data-annotation-id="1"]')
+  const click = text=>card.getByText(text,{exact:true}).click()
+  await click('编辑')
+  await expect(card.locator('textarea')).toHaveCount(2)
+  page.once('dialog', d=>d.accept())
+  await click('移除')
+  await expect(card.locator('.study-widget')).toHaveCount(0)
+  await click('取消')
+  await expect(card.locator('.flip')).toBeVisible()
+  await click('编辑')
+  await card.locator('textarea').first().fill('修改前文')
+  await click('上移')
+  await click('保存')
+  await expect(card.locator('.answer')).toContainText('修改前文')
+  expect(root.answer).toContain(raw+'\n修改前文')
+  await expect(card.locator('mark')).toHaveText('前文')
+  await card.getByText(/展开/).click()
+  await expect(page.locator('[data-annotation-id="2"] input[type=range]')).toBeVisible()
+  await card.locator('mark').evaluate(el=>{
+    window.getSelection().selectAllChildren(el)
+    el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))
+  })
+  await expect(page.locator('.follow-up-ask')).toBeVisible()
+})
+
 function samplePDF(twoPages = false) {
   const content = 'BT /F1 20 Tf 30 720 Td (Study materials) Tj ET\n'
   const objects = [

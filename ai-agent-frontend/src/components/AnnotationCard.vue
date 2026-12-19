@@ -17,7 +17,8 @@
     <!-- 默认答案继续用文本插值，文档阅读器提供自己的公式排版。 -->
     <div v-if="!editing" class="answer"><slot name="answer" :annotation="annotation"><template v-for="(seg, i) in answerSegments" :key="i"><mark v-if="seg.hit" class="quote-hit">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></slot></div>
     <div v-else class="edit-box">
-      <textarea v-model="draft" rows="4" :maxlength="answerLimit" :disabled="busy"></textarea>
+      <WidgetEditor v-if="hasWidgets" v-model="draft" :busy="busy" />
+      <textarea v-else v-model="draft" rows="4" :maxlength="answerLimit" :disabled="busy"></textarea>
       <div class="edit-actions">
         <button class="link-btn" :disabled="busy" @click="cancelEdit">取消</button>
         <button class="primary" :disabled="busy || !draft.trim()" @click="saveEdit">
@@ -61,6 +62,9 @@
 </template>
 
 <script setup>
+import WidgetEditor from './WidgetEditor.vue'
+import { answerBlocks } from '../utils/widgets.js'
+
 import { computed, inject, ref } from 'vue'
 import { patch, remove } from '../api/annotations.js'
 import { messageOf } from '../utils/apiError.js'
@@ -102,6 +106,7 @@ function toggle() {
 
 const editing = ref(false)
 const draft = ref('')
+const hasWidgets = computed(() => answerBlocks(props.annotation.answer || '').some(b => b.type === 'widget'))
 const busy = ref(false)
 
 const kids = computed(() =>

@@ -66,7 +66,8 @@
             <div :class="['bubble', m.role]">
               <template v-if="m.role === 'ai' && m.content">
                 <template v-for="(seg, idx) in renderedSegments(m)" :key="idx">
-                  <div v-if="seg.type === 'step'" class="step-seg">
+                  <StudyWidget v-if="seg.type === 'widget'" :key="seg.text" :widget="seg.widget" :loading="seg.pending && streaming && index === messages.length-1" />
+                  <div v-else-if="seg.type === 'step'" class="step-seg">
                     <span class="step-badge">Step {{ seg.num }}</span>
                     <span class="step-text">{{ seg.text }}</span>
                   </div>
@@ -152,6 +153,9 @@
 </template>
 
 <script setup>
+import StudyWidget from './StudyWidget.vue'
+import { answerBlocks } from '../utils/widgets.js'
+
 import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
 const searchRoute = inject(routeLocationKey, null)
@@ -398,7 +402,7 @@ function renderedSegments(message) {
   const cached = segmentCache.get(message)
   if (cached?.content === content) return cached.segments
 
-  const segments = parseAiContent(content)
+  const segments = answerBlocks(content).flatMap(b => b.type === 'text' ? parseAiContent(b.text) : [b])
   for (const segment of segments) {
     if (segment.type === 'text') segment.html = renderMarkdown(segment.text)
   }
