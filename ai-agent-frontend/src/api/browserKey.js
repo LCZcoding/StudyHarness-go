@@ -44,10 +44,21 @@ export function keyAccountHeaders() {
 // 所有带 Key 的浏览器请求只走官方 HTTPS 地址。禁用 Cookie、缓存和自动重定向。
 function callDeepSeek(path, key, options = {}) {
   const headers = { Authorization: `Bearer ${key}` }
-  if (options.body) headers['Content-Type'] = 'application/json'
+  if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json'
   return fetch(deepSeekURL + path, {
     ...options, headers, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'
   })
+}
+
+export async function recognizeFile(file, signal) {
+  const record = readBrowserKey()
+  if (!record) throw new BrowserKeyError('请重新配置浏览器 Key')
+  const body = new FormData()
+  body.append('purpose','rich_layout_recognition')
+  body.append('file',file,'study.pdf')
+  const response = await callDeepSeek('/v1/tools/ocr',record.key,{method:'POST',body,signal})
+  if (!response.ok) throw new BrowserKeyError('DeepSeek OCR 请求失败（'+response.status+'）')
+  return response.json()
 }
 
 export async function saveBrowserKey(key, clearSessionKey) {

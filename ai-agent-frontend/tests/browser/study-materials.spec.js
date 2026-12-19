@@ -81,7 +81,7 @@ test('批注交互组件分块编辑、取消、移动、保存与追问', async
     return route.fulfill({json:root})
   })
   await page.goto('/materials')
-  await page.getByRole('link',{name:'开始学习'}).click()
+  await page.getByRole('link',{name:'开始阅读源文件'}).click()
   const card = page.locator('[data-annotation-id="1"]')
   const click = text=>card.getByText(text,{exact:true}).click()
   await click('编辑')
@@ -155,6 +155,10 @@ async function stubSite(page) {
         return route.fulfill({ status: 204 })
       case '/api/site/activity':
         return reply({ uv: 3, pv: 8, daily: [{ date: '2026-12-12', uv: 3, pv: 8 }] })
+      case '/api/study-guides':
+        return reply([])
+      case '/api/reading-times':
+        return reply({})
       case '/api/material-folders':
         return reply(state.folders || [])
       case '/api/annotations':
@@ -196,6 +200,107 @@ async function stubSite(page) {
   return state
 }
 
+test('文件阅读时长只累计前台时间，失焦上报并在列表展示', async ({page})=>{
+  await stubSite(page)
+  let seconds=0
+  await page.route('/api/reading-times',route=>{
+    if (route.request().method()==='POST'){
+      const data=route.request().postDataJSON()
+      expect(data).toMatchObject({account:'alice',kind:'study',id:pdfID})
+      seconds+=data.seconds
+      return route.fulfill({json:seconds})
+    }
+    return route.fulfill({json:{[pdfID]:seconds}})
+  })
+  await page.clock.install()
+  await page.goto('/materials/documents/'+pdfID)
+  await expect(page.locator('.sheet canvas')).toBeVisible()
+  await page.clock.runFor(3200)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await expect.poll(()=>seconds).toBeGreaterThanOrEqual(3)
+  const first=seconds
+  await page.clock.runFor(45000)
+  expect(seconds).toBe(first)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await page.clock.runFor(2200)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await expect.poll(()=>seconds).toBeGreaterThanOrEqual(first+2)
+  expect(seconds).toBeLessThan(first+5)
+  await page.goto('/materials')
+  await expect(page.locator('.imported-row')).toContainText('阅读 '+seconds+' 秒')
+})
+
+test('复习资料按文件续跑，来源可追溯，切换视图和刷新不重复调用模型', async ({page})=>{
+  const state=await stubSite(page)
+  state.documents=[pdf,{...pdf,id:sectionID,filename:'复习题.pdf'}]
+  let saved,requests=0
+  await page.route('/api/study-documents/*/extraction',r=>r.fulfill({json:['高响应比优先调度算法通过比较各个作业的响应比，兼顾到达时间与服务时长。']}))
+  await page.route('/api/study-guides/*',r=>{
+    if (r.request().method()==='PUT'){
+      saved=r.request().postDataJSON()
+      return r.fulfill({json:++saved.revision})
+    }
+    if (r.request().method()==='GET') return r.fulfill({json:saved})
+    requests++
+    if(requests===2) return r.fulfill({status:502,json:{message:'模拟临时失败'}})
+    const result=r.request().postDataJSON().mode==='compare'
+      ? [{kind:'同类题型',ids:[0,1],reason:'比较两个作业的响应比'}]
+      : [{source:1,topic:'调度',title:'高响应比优先',tag:'例题',detail:'计算各作业响应比'}]
+    return r.fulfill({json:JSON.stringify(result)})
+  })
+  await page.goto('/materials')
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await expect(button('生成思维导图')).toBeVisible()
+  await expect(page.locator('.read-set')).toHaveCount(0)
+  const tip = page.getByRole('tooltip')
+  await button('生成思维导图').hover()
+  await expect(tip).toContainText('一次生成讲义和思维导图')
+  await expect(tip).toContainText('先打开思维导图')
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await button('生成知识点总结').focus()
+  await expect(tip).toContainText('先打开知识点总结')
+  await button('生成知识点总结').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveText('模拟临时失败')
+  await page.reload()
+  await button('继续生成').click()
+  await expect(page.locator('.task')).toHaveCount(0)
+  await expect(page.locator('article h3')).toHaveCount(2)
+  await button('重点与题型').click()
+  await expect(page.getByText('比较两个作业的响应比')).toBeVisible()
+  await button('思维导图').click()
+  await page.locator('.leaf').first().click()
+  await expect(page.locator('aside a')).toHaveAttribute('href',new RegExp(pdfID+'.*page=1'))
+  await page.reload()
+  await expect(page.locator('article h3')).toHaveCount(2)
+  expect(requests).toBe(4)
+  expect(saved.body.recognition).toBe('auto')
+  expect(saved.body.files).toHaveLength(2)
+  expect(saved.body.instruction).toContain('重复例题')
+
+  state.folders = [{ id: 'other', name: '其他课程' }]
+  await page.route('/api/study-guides', r => r.fulfill({ json: [
+    { id: 'pending', folder: '', complete: false, updated: Date.now() },
+    { id: saved.id, folder: '', complete: true, updated: Date.now() },
+    { id: 'old', folder: '', complete: true, updated: Date.now() },
+  ] }))
+  await page.goto('/materials')
+  const root = page.locator('[data-folder="root"]')
+  await expect(page.locator('[data-folder="other"] .read-set')).toHaveCount(0)
+  await expect(root.locator('.versions a')).toHaveCount(2)
+  await expect(root.getByRole('button', { name: /^生成/ })).toHaveCount(0)
+  await expect(root.getByRole('link', { name: '阅读知识点总结' })).toBeVisible()
+  await root.getByRole('link', { name: '阅读思维导图' }).hover()
+  await expect(tip).toContainText('按文件、主题和知识点展开导图')
+  await root.getByRole('link', { name: '阅读思维导图' }).click()
+  await expect(page.locator('.leaf').first()).toBeVisible()
+  await page.goBack()
+  await root.getByRole('link', { name: '阅读知识点总结' }).click()
+  await expect(page.locator('article h3')).toHaveCount(2)
+  expect(requests).toBe(4)
+})
+
 test('目录慢请求完成时保留用户滚动位置，即使之前保存了其他位置', async ({ page }) => {
   const state = await stubSite(page)
   state.documents = Array.from({ length: 30 }, (_, i) => ({ ...pdf, id: 'doc-' + i }))
@@ -226,7 +331,7 @@ test('重新打开课件按账号续读，指定页码优先，回到第一页�
   const sheet = page.locator('.sheet canvas')
   async function reopen(expected) {
     await page.goto('/materials')
-    await page.getByRole('link', { name: '开始学习' }).click()
+    await page.getByRole('link', { name: '开始阅读源文件' }).click()
     await expect(sheet).toBeVisible()
     await expect(picker).toHaveValue(String(expected))
   }
@@ -255,7 +360,7 @@ for (const format of ['PDF', 'PPT', 'PPTX']) {
     await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, format, pageCount: 2 } }))
     await page.route('**/preview-pdf', route => route.fulfill({ body: samplePDF(true), contentType: 'application/pdf' }))
     await page.goto('/materials')
-    await page.getByRole('link', { name: '开始学习' }).click()
+    await page.getByRole('link', { name: '开始阅读源文件' }).click()
     const box = page.locator('.page-scroll')
     const picker = page.getByLabel('跳转到页码')
     const atBottom = () => box.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
@@ -291,7 +396,7 @@ test('竖版铺满宽度、横版整页，缩放重绘并恢复滚动位置', as
   await page.route('**/study-documents/' + pdf.id, route => route.fulfill({ json: { ...pdf, pageCount: 2 } }))
   await page.route('**/preview-pdf', route => route.fulfill({ body: samplePDF(true), contentType: 'application/pdf' }))
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   const box = page.locator('.page-scroll')
   const sheet = page.locator('.sheet canvas')
   const mode = page.getByLabel('缩放模式')
@@ -318,7 +423,7 @@ test('竖版铺满宽度、横版整页，缩放重绘并恢复滚动位置', as
   await box.evaluate(el => { el.scrollTop = (el.scrollHeight - el.clientHeight) * 0.6 })
   await expect.poll(scrollRatio).toBeCloseTo(0.6, 2)
   await page.getByRole('link', { name: '← 返回', exact: true }).click()
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   await expect(mode).toHaveValue('200')
   await expect.poll(scrollRatio).toBeCloseTo(0.6, 2)
   await button('收起批注').click()
@@ -345,7 +450,7 @@ test('原页两侧翻页、页码跳转与多层批注编辑', async ({ page }) 
     { ...note, id: 1 }, { ...note, id: 2, parentId: 1 }, { ...note, id: 3, parentId: 2 }
   ] }))
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   const prev = page.getByRole('button', { name: '上一页' })
   const next = page.getByRole('button', { name: '下一页' })
   const picker = page.getByLabel('跳转到页码')
@@ -401,7 +506,7 @@ test('课件预览服务返回 503 时提示检查转换器', async ({ page }) =
     await route.fulfill({ status: 503 })
   })
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   await expect(page.getByRole('progressbar', { name: '正在准备页面预览' })).toBeVisible()
   await expect(page.getByText(/已等待 [1-9]\d* 秒/)).toBeVisible()
   release()
@@ -434,7 +539,7 @@ test('中文标题的选区覆盖笔画底部，缩放后仍可从底部划词',
   await stubSite(page)
   await page.route('**/preview-pdf', route => route.fulfill({ body: data, contentType: 'application/pdf' }))
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   await expect(page.getByLabel('可选中的页面文字')).toContainText('降维算法')
   const canvas = page.locator('.sheet canvas')
   // 从渲染像素独立测量标题，避免用文字层自己的坐标来验证自己。
@@ -476,7 +581,7 @@ test('中文标题的选区覆盖笔画底部，缩放后仍可从底部划词',
 test('右栏仅在选定整页或完成框选后显示提问表单', async ({ page }) => {
   await stubSite(page)
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   const sheet = page.locator('.sheet canvas')
   await expect(sheet).toBeVisible()
   const form = page.locator('.margin .composer')
@@ -503,7 +608,7 @@ test('原页划词请求带上同页文字和准确偏移', async ({ page }) => 
     ...route.request().postDataJSON(), id: 1, answer: '说明'
   } }))
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   const text = page.getByLabel('可选中的页面文字')
   await expect(text).toContainText('Study materials')
   await text.evaluate(el => {
@@ -523,7 +628,7 @@ test('原页划词请求带上同页文字和准确偏移', async ({ page }) => 
 test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服务器原件均不清理缓存', async ({ page }) => {
   const state = await stubSite(page)
   await page.goto('/materials')
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   await expect(page.getByLabel('可选中的页面文字')).toContainText('Study materials')
   await page.getByRole('link', { name: '← 返回', exact: true }).click()
@@ -532,7 +637,7 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
   await expect(cache).toContainText(filename)
   await expect(cache).toContainText('1 份')
 
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   expect(state.downloads).toBe(1)
   await page.getByRole('link', { name: '← 返回', exact: true }).click()
@@ -546,7 +651,7 @@ test('阅读 PDF 后显示每个文件的缓存空间，切换账号和删除服
   await page.getByRole('button', { name: filename + ' 更多操作' }).click()
   await page.getByRole('button', { name: '删除文件', exact: true }).click()
   await page.getByRole('button', { name: '永久删除' }).click()
-  await expect(page.getByRole('link', { name: '开始学习' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '开始阅读源文件' })).toHaveCount(0)
   await cache.locator(':scope > summary').click()
   await expect(cache).toContainText(filename)
   await cache.getByRole('button', { name: '删除缓存' }).click()
@@ -568,7 +673,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
   })
   await page.getByRole('button', { name: '确认导入' }).click()
-  await page.getByRole('button', { name: '开始学习' }).click()
+  await page.getByRole('button', { name: '开始阅读源文件' }).click()
   await expect(page.locator('.doc-body .katex')).toHaveCount(4)
   await expect(page.locator('.doc-body .katex-display')).toHaveCount(2)
   await expect(page.locator('.doc-body .katex-display').first()).toBeVisible()
@@ -653,8 +758,8 @@ test('同名缓存按资料库分组，阅读后返回原文件夹', async ({ pa
   state.folders = [{ id: 'a', name: '数学' }, { id: 'b', name: '英语' }]
   state.documents = [{ ...pdf, folderId: 'a' }, { ...pdf, id: 'other', folderId: 'b' }]
   await page.goto('/materials')
-  await page.locator('.branch > summary').filter({ hasText: '数学' }).click()
-  await page.getByRole('link', { name: '开始学习' }).click()
+  await page.locator('.branch .folder-name').filter({ hasText: '数学' }).click()
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
   await expect(page.locator('canvas')).toBeVisible()
   await page.getByText('← 返回').click()
   await expect(page).toHaveURL(/materials\?folder=a$/)
@@ -1001,7 +1106,7 @@ test('目录加载期间的滚动优先于旧位置，折叠资料按需渲染',
   release()
   await expect(pane.locator('.loading')).toHaveCount(0)
   await expect.poll(position).toBeGreaterThan(0)
-  await pane.locator('[data-folder="math"] > summary').click()
+  await pane.locator('[data-folder="math"] > summary .folder-name').click()
   await expect(rows).toHaveCount(30)
   await pane.evaluate(el => { el.scrollTop = 300 })
   await page.locator('.app-topbar .brand').click()
@@ -1076,7 +1181,7 @@ for (const format of ['PDF', 'PPT', 'PPTX']) {
       { id: 2, blockKey: 'p-1-v-500-100-200-300', quote: '框选图像', question: '第二张', answer: '图二' }
     ] }))
     await page.goto('/materials')
-    await page.getByRole('link', { name: '开始学习' }).click()
+    await page.getByRole('link', { name: '开始阅读源文件' }).click()
     const picker = page.getByLabel('跳转到页码')
     const regions = page.locator('.saved-region')
     await expect(regions).toHaveCount(2)

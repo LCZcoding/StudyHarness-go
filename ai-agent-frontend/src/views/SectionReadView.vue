@@ -15,7 +15,7 @@
           <p class="chapter-line">
             {{ detail.docTitle }}
             <span class="sep">·</span>
-            {{ formatChars(detail.chars) }}
+            {{ formatChars(detail.chars) }} · 阅读 {{ duration(detail.documentId) }}
           </p>
 
           <!-- T017：正文与批注两栏交给 T016 的共享组件；阅读页只读，不显示编辑按钮。
@@ -78,6 +78,7 @@
 </template>
 
 <script setup>
+import { useReadingTime, duration } from '../utils/readingTime.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
@@ -94,6 +95,7 @@ const router = useRouter()
 const detail = ref(null)
 const docs = ref([])
 const loading = ref(true)
+useReadingTime(() => !loading.value ? detail.value?.documentId : null, 'knowledge')
 const error = ref('')
 const generating = ref(false)
 
