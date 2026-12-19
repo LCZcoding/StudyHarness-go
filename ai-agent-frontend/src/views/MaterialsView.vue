@@ -38,17 +38,26 @@
           <details v-for="group in directory" :key="group.id" class="branch" :data-folder="group.id"
             :open="group.open" @toggle="remember(group.id, $event)">
             <summary v-bind="folderAttrs(group.folder)">
-              <span v-if="group.folder" class="library-grip" title="拖动调整文件夹顺序" aria-hidden="true"></span>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
-              {{ group.name }}
-              <small v-if="incomplete">{{ group.items.length ? '已加载 ' + group.items.length + ' 份' : '数量待确认' }}</small>
-              <small v-else>{{ group.items.length }} 份</small>
-              <button v-if="group.items.length" class="rename-folder" :disabled="incomplete || launcher?.busy" title="整理本文件夹全部资料，按需调用 DeepSeek OCR 和模型，按用量计费" @click.prevent.stop="launcher.start(group,'map')">生成思维导图</button>
-              <button v-if="group.items.length" class="rename-folder" :disabled="incomplete || launcher?.busy" title="整理本文件夹全部资料，按需调用 DeepSeek OCR 和模型，按用量计费" @click.prevent.stop="launcher.start(group,'notes')">知识点总结</button>
-              <button v-if="group.folder" type="button" class="rename-folder"
-                :aria-label="`重命名此文件夹，${group.name}`"
-                @click.stop.prevent="editFolder(group.folder)">重命名此文件夹</button>
+              <span class="folder-row">
+                <span class="folder-name">
+                  <span v-if="group.folder" class="library-grip" title="拖动调整文件夹顺序" aria-hidden="true"></span>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
+                  {{ group.name }}
+                  <small v-if="incomplete">{{ group.items.length ? '已加载 ' + group.items.length + ' 份' : '数量待确认' }}</small>
+                  <small v-else>{{ group.items.length }} 份</small>
+                </span>
+                <FolderActions :group="group" :guides="launcher?.byFolder.get(group.id)"
+                  :ready="launcher?.ready" :disabled="incomplete || launcher?.busy" @start="launcher.start(group, $event)"
+                  @rename="editFolder(group.folder)" />
+              </span>
             </summary>
+            <details v-if="launcher?.byFolder.get(group.id)?.history.length" class="versions">
+              <summary>其他版本与未完成任务 · {{ launcher.byFolder.get(group.id).history.length }}</summary>
+              <RouterLink v-for="g in launcher.byFolder.get(group.id).history" :key="g.id"
+                :to="{ name: 'study-guide', params: { guideId: g.id } }">
+                {{ g.complete ? '阅读复习资料' : '继续生成' }} · {{ new Date(g.updated).toLocaleString() }}
+              </RouterLink>
+            </details>
 
             <p v-if="!incomplete && !group.items.length" class="no-files" v-bind="emptyAttrs(group.folder?.id ?? null)">暂无资料</p>
             <template v-for="doc in group.open ? group.items : []" :key="materialKey(doc)">
@@ -72,7 +81,7 @@
                     <RouterLink
                       class="btn primary sm" draggable="false"
                       :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }"
-                    >开始学习</RouterLink>
+                    >开始阅读源文件</RouterLink>
                   </div>
               </div>
               <section v-else class="doc" v-bind="doc.documentId ? rowAttrs(doc, group.folder?.id ?? null) : {}">
@@ -124,7 +133,7 @@
                       class="btn primary sm"
                       @click="openSection(section, doc.folderId)"
                     >
-                      开始学习
+                      开始阅读源文件
                     </button>
                   </div>
                 </li>
@@ -270,6 +279,7 @@
 
 <script setup>
 import { duration, loadTimes } from '../utils/readingTime.js'
+import FolderActions from '../components/FolderActions.vue'
 import GuideLauncher from '../components/GuideLauncher.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
@@ -979,15 +989,17 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .branch svg { vertical-align: -4px; margin: 0 6px; }
 .branch small { color: var(--ink-soft); margin-left: 8px; font-weight: 400; }
 .no-files { margin: 14px 0 0 18px; }
-.rename-folder {
-  margin-left: 10px;
-  padding: 3px 4px;
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 400;
-  white-space: nowrap;
+.folder-row { display: inline-flex; align-items: center; vertical-align: middle; width: calc(100% - 22px); flex-wrap: wrap; gap: 10px 16px; }
+.folder-name { line-height: 32px; min-width: 0; overflow-wrap: anywhere; }
+.branch > summary { display: flex; align-items: flex-start; }
+.branch > summary::before { content: '▶'; width: 16px; flex: none; font-size: 12px; line-height: 32px; }
+.branch[open] > summary::before { content: '▼'; }
+@media (max-width: 700px) {
+  .branch .folder-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; width: calc(100% - 16px); }
 }
-.rename-folder:hover { color: var(--ink); text-decoration: underline; }
+.versions { margin: 12px 0 4px 20px; color: var(--ink-soft); }
+.versions summary { font-weight: 500; font-size: 13px; }
+.versions a { display: block; margin: 8px 0; color: var(--ui-accent); font-size: 13px; }
 
 /* 文件名链接覆盖整行，独立操作保留各自的点击区域。 */
 .imported-row { position: relative; isolation: isolate; }

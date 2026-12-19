@@ -109,7 +109,7 @@ onMounted(async()=>{
   try {
     const id=route.params.guideId
     guide.value=await fetchGuide(id)
-    view.value=body.value.view
+    view.value=['map','notes'].includes(route.query.view) ? route.query.view : body.value.view
     if(!disposed && requestedStarts.delete(id) && !guide.value.complete) await run()
   }catch(e){error.value=issue(e)}
 })

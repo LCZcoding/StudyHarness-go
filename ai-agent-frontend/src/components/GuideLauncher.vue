@@ -1,11 +1,12 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { requestedStarts, listGuides, newGuide, saveGuide } from '../utils/studyGuide.js'
 
 const props = defineProps({ incomplete: Boolean })
 const router = useRouter()
-const guides = ref([])
+const guides = ref(null)
+const ready = computed(() => guides.value !== null)
 const error = ref('')
 const busy = ref(false)
 
@@ -18,7 +19,7 @@ onMounted(async () => {
 })
 
 async function start(group, view) {
-  if (busy.value || props.incomplete || !group.items.length) return
+  if (!ready.value || byFolder.value.get(group.id)?.latest || busy.value || props.incomplete || !group.items.length) return
   busy.value = true
   error.value = ''
   const guide = newGuide(group, view)
@@ -34,23 +35,22 @@ async function start(group, view) {
   }
 }
 
-defineExpose({ start, busy })
+const byFolder = computed(() => {
+  const groups = new Map()
+  for (const guide of guides.value ?? []) {
+    const key = guide.folder || 'root'
+    if (!groups.has(key)) groups.set(key, { latest: null, history: [] })
+    const bucket = groups.get(key)
+    if (guide.complete && !bucket.latest) bucket.latest = guide
+    else bucket.history.push(guide)
+  }
+  return groups
+})
+
+defineExpose({ start, busy, ready, byFolder })
 </script>
 
 <template>
-  <details v-if="guides.length" class="history" open>
-    <summary>我的复习资料 · {{ guides.length }}</summary>
-    <RouterLink v-for="g in guides" :key="g.id" :to="{ name: 'study-guide', params: { guideId: g.id } }">
-      <span>{{ g.title }}</span><small>{{ g.complete ? '查看导图和讲义' : '继续生成' }} · {{ new Date(g.updated).toLocaleString() }}</small>
-    </RouterLink>
-  </details>
   <small v-if="error" role="alert">{{ error }}</small>
   <small v-if="busy" role="status">正在创建复习资料…</small>
 </template>
-
-<style scoped>
-.history { padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 18px; }
-summary { cursor: pointer; font-weight: 600; }
-.history a { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 12px; color: var(--ui-accent); text-decoration: none; }
-small { color: var(--ui-ink-soft); line-height: 1.65; }
-</style>
