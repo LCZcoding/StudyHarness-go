@@ -1388,15 +1388,21 @@ const comparison = [
   '> **透明** 表示系统封装细节。', '', '- 发送', '- 接收', '', '```', 'x'.repeat(120), '```'
 ].join('\n')
 
-async function checkComparison(root) {
+async function checkComparison(root, { annotation = false } = {}) {
   const table = root.locator('table')
   await expect(table).toBeVisible()
   await expect(table.locator('th')).toHaveText(['', '信号量（低级通信）', '高级通信'])
   await expect(table.locator('tbody tr')).toHaveCount(4)
   await expect(table.locator('tbody tr').nth(2).locator('td')).toHaveText(['对用户', '不透明', '透明'])
   const cell = table.locator('td').first()
-  await expect(cell).toHaveCSS('border-left-style', 'solid')
-  await expect(cell).toHaveCSS('padding-left', '10px')
+  if (annotation) {
+    await expect(cell).toHaveCSS('border-left-style', 'none')
+    await expect(cell).toHaveCSS('border-bottom-style', 'solid')
+    await expect(cell).toHaveCSS('padding-left', '2px')
+  } else {
+    await expect(cell).toHaveCSS('border-left-style', 'solid')
+    await expect(cell).toHaveCSS('padding-left', '10px')
+  }
   await expect(root.locator('blockquote strong')).toHaveText('透明')
   await expect(root.locator('ul li')).toHaveText(['发送', '接收'])
   await expect(root.locator('pre')).toHaveCSS('overflow-x', 'auto')
@@ -1435,7 +1441,7 @@ test('Markdown 端到端：PDF 侧栏批注', async ({ page }) => {
   ] }))
   await page.goto('/materials')
   await page.getByRole('link', { name: '开始阅读源文件' }).click()
-  await checkComparison(page.locator('[data-annotation-id="1"] .document-answer'))
+  await checkComparison(page.locator('[data-annotation-id="1"] .document-answer'), { annotation: true })
 })
 
 test('Markdown 端到端：测验提交判分与求助', async ({ page }) => {
