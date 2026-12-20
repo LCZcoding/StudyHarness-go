@@ -1,5 +1,5 @@
 <template>
-  <div v-if="uploading || importing" class="import-overlay" role="status"><div><i class="study-spinner"></i>{{ importLabel }}<small>{{ importFile }}</small><small v-if="slow">文件仍在处理中，请保持页面打开。</small></div></div>
+  <div v-if="importing" class="import-overlay" role="status"><div><i class="study-spinner"></i>{{ importLabel }}<small>{{ importFile }}</small><small v-if="slow">文件仍在处理中，请保持页面打开。</small></div></div>
   <div class="page">
     <header class="library-header">
       <BackLink :to="'folder' in $route.query ? '/materials' : '/guide'" />
@@ -31,7 +31,7 @@
               <FolderLabel :name="group.name" :count="group.items.length" :incomplete="incomplete" :grip="!!group.folder">
                 <FolderActions :group="group" :guides="launcher?.byFolder.get(group.id)"
                   :ready="launcher?.ready" :disabled="incomplete || launcher?.busy" @start="launcher.start(group, $event)"
-                  :can-import="canAddMaterial && !importing && !uploading" :max-mb="maxStudyDocumentMB"
+                  :can-import="canAddMaterial && !importing" :max-mb="maxStudyDocumentMB"
                   @import="pickDocument(group.folder?.id)" @rename="editFolder(group.folder)" />
               </FolderLabel>
             </summary>
@@ -256,7 +256,7 @@
       </div>
     </div>
 
-    <input ref="documentInput" type="file" accept=".pdf,.ppt,.pptx,.md,.markdown,.txt" hidden @change="onDocumentPicked" />
+    <input ref="documentInput" type="file" multiple accept=".pdf,.ppt,.pptx,.md,.markdown,.txt" hidden @change="onDocumentPicked" />
   </div>
 </template>
 
@@ -297,7 +297,6 @@ const pasteContent = ref('')
 const pasteError = ref('')
 const saving = ref(false)
 
-const uploading = ref(false)
 const studyDocuments = ref([])
 const maxStudyDocumentMB = 50
 const documentInput = ref(null)
@@ -547,56 +546,79 @@ function pickDocument(folderId) {
   documentInput.value?.click()
 }
 
-async function runImport(file, type, folderId) {
-  documentStatus.value = ''
-  importFile.value = file.name
-  importLabel.value = type === 'study' ? '正在上传并解析课件…' : '正在上传并整理章节…'
-  slow.value = false
-  const timer = setTimeout(() => { slow.value = true }, 8000)
-  try {
-    if (type === 'study') await importDocument(file, folderId)
-    else await uploadChapters(file, folderId)
-  } finally { clearTimeout(timer) }
-}
+class ImportValidationError extends Error {}
 
-async function onDocumentPicked(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
-  if (!file || importing.value || uploading.value || !canAddMaterial.value) return
-  error.value = ''
-  documentError.value = ''
-  documentStatus.value = ''
+function isStudyFile(file) {
   const study = /\.(pdf|ppt|pptx)$/i.test(file.name)
   if (!study && !/\.(md|markdown|txt)$/i.test(file.name)) {
-    documentError.value = '请选择 PDF、PPT、PPTX、Markdown 或 TXT 文件'
-    return
+    throw new ImportValidationError('请选择 PDF、PPT、PPTX、Markdown 或 TXT 文件')
   }
   const limit = study ? maxStudyDocumentMB : 5
   if (file.size > limit * 1024 * 1024) {
-    documentError.value = '文件大小不能超过 ' + limit + ' MB'
-    return
+    throw new ImportValidationError('文件大小不能超过 ' + limit + ' MB')
   }
-  await runImport(file, study ? 'study' : 'knowledge', importFolderId)
+  return study
 }
 
-async function importDocument(file, folderId) {
+async function onDocumentPicked(event) {
+  const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  if (!files.length || importing.value || !canAddMaterial.value) return
+  const folderId = importFolderId
+  const userId = currentUserId.value
+  const batch = files.length > 1
+  const failures = []
+  let chaptersChanged = false
   importing.value = true
+  error.value = ''
+  documentError.value = ''
+  documentStatus.value = ''
   try {
-    const userId = currentUserId.value
-    const doc = await importStudyDocument(file, folderId)
-    importLabel.value = '导入成功，正在打开课件…'
-    if (doc.format === 'PDF' && userId) {
-      await saveCachedDocument(userId, doc, file, () => currentUserId.value === userId).catch(() => {})
+    for (const [index, file] of files.entries()) {
+      if (currentUserId.value !== userId) return
+      importFile.value = file.name
+      slow.value = false
+      const timer = setTimeout(() => { slow.value = true }, 8000)
+      try {
+        const study = isStudyFile(file)
+        const progress = batch ? `（${index + 1}/${files.length}）` : ''
+        importLabel.value = progress + (study ? '正在上传并解析课件…' : '正在上传并整理章节…')
+        if (study) {
+          await importDocument(file, folderId, !batch)
+        } else {
+          await uploadChapters(file, folderId)
+          chaptersChanged = true
+        }
+      } catch (e) {
+        if (redirectOn401(e, router, route)) return
+        const reason = e instanceof ImportValidationError ? e.message : messageOf(e, '导入失败，请检查文件格式与大小')
+        failures.push(file.name + '：' + reason)
+      } finally {
+        clearTimeout(timer)
+      }
     }
-    studyDocuments.value.unshift(doc)
-    revealFolder(folderId)
-    await router.push({ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) })
-  } catch (e) {
-    if (!redirectOn401(e, router, route)) {
-      documentError.value = messageOf(e, '导入失败，请检查文件格式与大小')
-    }
+    if (chaptersChanged) await load()
+    const count = files.length - failures.length
+    if (count && (batch || chaptersChanged)) revealFolder(folderId)
+    if (batch) documentStatus.value = `导入完成，成功 ${count} 份，失败 ${failures.length} 份`
+    else if (chaptersChanged) documentStatus.value = '已导入「' + files[0].name + '」'
+    documentError.value = failures.join('；')
   } finally {
     importing.value = false
+  }
+}
+
+async function importDocument(file, folderId, openReader) {
+  const userId = currentUserId.value
+  const doc = await importStudyDocument(file, folderId)
+  if (doc.format === 'PDF' && userId) {
+    await saveCachedDocument(userId, doc, file, () => currentUserId.value === userId).catch(() => {})
+  }
+  studyDocuments.value.unshift(doc)
+  if (openReader) {
+    importLabel.value = '导入成功，正在打开课件…'
+    revealFolder(folderId)
+    await router.push({ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) })
   }
 }
 
@@ -636,7 +658,7 @@ const practiceBlocks = computed(() => {
 })
 
 // 上传与粘贴共用一套「忙碌」态：两者都在等同一个慢接口
-const busy = computed(() => uploading.value || saving.value)
+const busy = computed(() => importing.value || saving.value)
 const elapsed = ref(0)
 let elapsedTimer = null
 
@@ -687,32 +709,19 @@ async function savePaste() {
 }
 
 async function uploadChapters(file, folderId) {
-  uploading.value = true
-  startElapsed()
+  let text
   try {
-    let text
-    try {
-      text = await file.text()
-    } catch {
-      // 浏览器无法提取文字时，由服务端上传入口继续解析并返回具体错误。
-    }
-    if (text?.trim() && text.length <= 200_000) {
-      const dot = file.name.lastIndexOf('.')
-      const stem = dot > 0 ? file.name.slice(0, dot) : file.name
-      const title = stem.trim() ? stem.slice(0, 100) : '未命名资料'
-      await createItem(title, text, folderId, file.name)
-    } else {
-      await uploadItem(file, undefined, folderId)
-    }
-    await load()
-    revealFolder(folderId)
-    documentStatus.value = '已导入「' + file.name + '」'
-  } catch (e) {
-    if (redirectOn401(e, router, route)) return
-    error.value = messageOf(e, '上传失败，请检查文件格式与大小')
-  } finally {
-    uploading.value = false
-    stopElapsed()
+    text = await file.text()
+  } catch {
+    // 浏览器无法提取文字时，由服务端上传入口继续解析并返回具体错误。
+  }
+  if (text?.trim() && text.length <= 200_000) {
+    const dot = file.name.lastIndexOf('.')
+    const stem = dot > 0 ? file.name.slice(0, dot) : file.name
+    const title = stem.trim() ? stem.slice(0, 100) : '未命名资料'
+    await createItem(title, text, folderId, file.name)
+  } else {
+    await uploadItem(file, undefined, folderId)
   }
 }
 

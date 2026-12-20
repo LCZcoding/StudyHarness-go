@@ -982,6 +982,36 @@ test('系统深色偏好、手动切换与反馈入口', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', 'mailto:3602875868@qq.com')
 })
 
+test('批量混合导入保留目标文件夹，部分失败后继续并汇总', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'ml', name: '机器学习' }]
+  state.documents = []
+  const uploads = []
+  await page.route('/api/study-documents', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    uploads.push(route.request().postDataBuffer().toString())
+    if (uploads.length === 2) return route.fulfill({ status: 400, json: { message: '课件解析失败' } })
+    return route.fulfill({ json: { ...pdf, folderId: 'ml' } })
+  })
+  await page.goto('/materials')
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到机器学习' }).click()
+  await (await picker).setFiles([
+    { name: filename, mimeType: 'application/pdf', buffer: samplePDF() },
+    { name: '案例.PPTX', mimeType: 'application/octet-stream', buffer: Buffer.from('bad') },
+    { name: '错误.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') },
+    { name: '公式复习.MD', mimeType: 'text/markdown', buffer: Buffer.from(markdown) }
+  ])
+  await expect(page.getByText('导入完成，成功 2 份，失败 2 份')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('案例.PPTX：课件解析失败')
+  await expect(page.getByRole('alert')).toContainText('错误.csv：请选择')
+  expect(uploads).toHaveLength(2)
+  for (const body of uploads) expect(body).toContain('name="folderId"\r\n\r\nml')
+  expect(state.uploaded).toMatchObject({ folderId: 'ml', content: markdown })
+  await expect(page.locator('[data-folder="ml"]').getByText(filename)).toBeVisible()
+  await expect(page).toHaveURL(/\/materials$/)
+})
+
 test('从文件夹直接导入，取消后可换文件夹并进入阅读器', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'math', name: '数学' }, { id: 'ml', name: '机器学习' }]

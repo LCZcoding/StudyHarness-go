@@ -63,7 +63,7 @@ onUnmounted(hideTip)
     </button>
     <button type="button" class="import-file" :disabled="!canImport"
       :aria-label="'导入 PDF / PPT / Markdown / TXT 到' + group.name"
-      :title="'支持 .pdf、.ppt、.pptx，最多 ' + maxMb + ' MB / 200 页；.md、.markdown、.txt 最多 5 MB'"
+      :title="'可多选，支持 .pdf、.ppt、.pptx，最多 ' + maxMb + ' MB / 200 页；.md、.markdown、.txt 最多 5 MB'"
       @click.stop.prevent="$emit('import')">导入 PDF / PPT / Markdown / TXT</button>
     <span v-if="guides?.latest" class="read-set">
       <RouterLink v-for="f in formats" :key="f.view" :class="['read', f.view]" draggable="false" v-bind="tipAttrs(f)"
