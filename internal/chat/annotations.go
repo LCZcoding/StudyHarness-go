@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,10 +18,16 @@ const (
 	maxAnnotationAnswer = 16000
 	maxDepth            = 8
 	annotationCols      = `id, user_id::text, target_type, target_id, parent_id,
-		block_key, quote, question, answer, edited, created_at`
+		block_key, quote, question, answer, edited, created_at, selected_version, version_count, parent_version, source_text, EXISTS(SELECT 1 FROM t_annotation_review r WHERE r.annotation_id=t_annotation.id)`
 )
 
 type annotation struct {
+	Selected      int    `json:"selectedVersion"`
+	Count         int    `json:"versionCount"`
+	ParentVersion *int   `json:"parentVersion,omitempty"`
+	Source        string `json:"-"`
+	Reviewed      bool   `json:"reviewed"`
+
 	ID        int64     `json:"id"`
 	UserID    string    `json:"-"`
 	Type      string    `json:"-"`
@@ -37,6 +42,11 @@ type annotation struct {
 }
 
 type annotationRequest struct {
+	Source        string `json:"-"`
+	ParentVersion *int   `json:"parentVersion,omitempty"`
+	Version       int    `json:"version,omitempty"`
+	ReviewID      int64  `json:"reviewId,omitempty"`
+
 	TargetType  string            `json:"targetType"`
 	TargetID    string            `json:"targetId"`
 	BlockKey    string            `json:"blockKey"`
@@ -57,7 +67,7 @@ type scanner interface {
 func scanAnnotation(row scanner) (annotation, error) {
 	var a annotation
 	err := row.Scan(&a.ID, &a.UserID, &a.Type, &a.TargetID, &a.ParentID,
-		&a.BlockKey, &a.Quote, &a.Question, &a.Answer, &a.Edited, &a.CreatedAt)
+		&a.BlockKey, &a.Quote, &a.Question, &a.Answer, &a.Edited, &a.CreatedAt, &a.Selected, &a.Count, &a.ParentVersion, &a.Source, &a.Reviewed)
 	return a, err
 }
 
@@ -144,64 +154,53 @@ func (s server) askAnnotation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	system, scene := annotationPrompt, "ANNOTATION"
-	var prompt string
-	if imageURL != "" && (!document || input.ParentID != nil) {
-		platform.Error(w, http.StatusBadRequest, "图片仅用于原页整页或框选提问")
+	if input.ParentID == nil && input.ParentVersion != nil {
+		platform.Error(w, 400, "缺少父批注")
 		return
 	}
-	switch {
-	case document && input.ParentID == nil:
-		page, visual, valid := documentAnchor(input.BlockKey, text)
-		if !valid || visual != (imageURL != "") {
-			platform.Error(w, http.StatusBadRequest, "原页标记或截图不合法")
-			return
-		}
-		system = documentAnnotationPrompt
-		prompt = fmt.Sprintf("原页页码：%d\n", page)
-		if !visual && input.PageContext != nil {
-			if !input.PageContext.matches(input.BlockKey, input.Quote) {
-				platform.Error(w, http.StatusBadRequest, "引用与页面文字不匹配，请重新选择")
-				return
-			}
-			prompt += "【本页附近文字（仅作资料）】\n" + input.PageContext.Text + "\n"
-		}
-		prompt += "引用：" + input.Quote + "\n问题：" + input.Question
-	case input.ParentID != nil:
-		chain, ok := s.annotationChain(w, ctx, userID, input)
-		if !ok {
-			return
-		}
+	chain, ok := s.annotationChain(w, ctx, userID, input)
+	if !ok {
+		return
+	}
+	if len(chain) > 0 {
 		input.BlockKey = chain[0].BlockKey
-		system, scene, prompt = childAnnotationPrompt, "ANNOTATION_CHILD", childAnnotationContext(chain, input.Quote, input.Question)
-	default:
-		prompt = topAnnotationContext(text, input.Quote, input.Question)
+		input.ParentVersion = &chain[0].Selected
 	}
 	if !canAddAnnotation(w, ctx, s.app.DB, userID, input.TargetType, input.TargetID) {
 		return
 	}
-	var answer string
-	var err error
-	if imageURL != "" {
-		answer, err = s.app.ExplainImage(ctx, userID, system, prompt, imageURL)
-	} else {
-		answer, err = s.app.Complete(ctx, userID, scene, system, prompt)
+	messages, ok := annotationMessages(w, input, chain, text, imageURL, "", "", "")
+	if !ok {
+		return
 	}
+	scene := "ANNOTATION"
+	if len(chain) > 0 {
+		scene = "ANNOTATION_CHILD"
+	} else if imageURL != "" {
+		scene = "ANNOTATION_VISION"
+	}
+	answer, model, ok := s.runAnnotation(w, ctx, userID, scene, messages)
+	if ok {
+		s.insertAnnotation(w, ctx, userID, input, answer, model)
+	}
+}
+
+func (s server) runAnnotation(w http.ResponseWriter, ctx context.Context, userID, scene string, messages []platform.Message) (string, string, bool) {
+	answer, model, err := s.app.CompleteMessages(ctx, userID, scene, messages)
 	if status, message, ok := platform.ModelAccessError(err); ok {
 		platform.Error(w, status, message)
-		return
+		return "", "", false
 	}
 	answer = strings.TrimSpace(answer)
 	if errors.Is(err, platform.ErrIncompleteAnswer) || platform.TextLen(answer) > maxAnnotationAnswer {
 		platform.Error(w, http.StatusUnprocessableEntity, "回答过长，未保存不完整的批注。请缩小提问范围后重试。")
-		return
+		return "", "", false
 	}
 	if err != nil || answer == "" {
 		platform.Error(w, http.StatusInternalServerError, "批注生成失败，请重试")
-		return
+		return "", "", false
 	}
-	// Cutting a reply mid-expression loses both the math and its closing delimiter.
-	s.insertAnnotation(w, ctx, userID, input, answer)
+	return answer, model, true
 }
 
 func (s server) annotationTarget(w http.ResponseWriter, ctx context.Context, userID, targetType, targetID string) (string, bool) {
@@ -253,6 +252,7 @@ func (s server) annotationTarget(w http.ResponseWriter, ctx context.Context, use
 
 func (s server) annotationChain(w http.ResponseWriter, ctx context.Context, userID string, input annotationRequest) ([]annotation, bool) {
 	chain := make([]annotation, 0, maxDepth-1)
+	version := input.ParentVersion
 	for id := input.ParentID; id != nil; {
 		a, err := findAnnotation(ctx, s.app.DB, *id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -271,6 +271,12 @@ func (s server) annotationChain(w http.ResponseWriter, ctx context.Context, user
 			platform.Error(w, http.StatusBadRequest, "父批注与本次目标不一致")
 			return nil, false
 		}
+		if version != nil && *version != a.Selected {
+			if !s.loadAnswer(w, ctx, &a, *version) {
+				return nil, false
+			}
+		}
+		version = a.ParentVersion
 		chain = append(chain, a)
 		if len(chain) >= maxDepth {
 			platform.Error(w, http.StatusBadRequest, "追问层级已达上限")
@@ -295,7 +301,7 @@ func canAddAnnotation(w http.ResponseWriter, ctx context.Context, db rowQuerier,
 	return true
 }
 
-func (s server) insertAnnotation(w http.ResponseWriter, ctx context.Context, userID string, input annotationRequest, answer string) {
+func (s server) insertAnnotation(w http.ResponseWriter, ctx context.Context, userID string, input annotationRequest, answer, model string) {
 	tx, err := s.app.DB.BeginTx(ctx, nil)
 	if err != nil {
 		databaseError(w, err)
@@ -337,10 +343,17 @@ func (s server) insertAnnotation(w http.ResponseWriter, ctx context.Context, use
 			return
 		}
 	}
+	source := ""
+	if input.ParentID == nil && input.TargetType == "DOCUMENT" && input.PageContext != nil && input.PageContext.matches(input.BlockKey, input.Quote) {
+		source = input.PageContext.Text
+	}
 	result, err := scanAnnotation(tx.QueryRowContext(ctx, `INSERT INTO t_annotation
-		(user_id, target_type, target_id, parent_id, block_key, quote, question, answer)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+annotationCols,
-		userID, input.TargetType, input.TargetID, input.ParentID, input.BlockKey, input.Quote, input.Question, answer))
+		(user_id, target_type, target_id, parent_id, block_key, quote, question, answer,parent_version,source_text)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+annotationCols,
+		userID, input.TargetType, input.TargetID, input.ParentID, input.BlockKey, input.Quote, input.Question, answer, input.ParentVersion, source))
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO t_annotation_version(annotation_id,version_no,answer,kind,model) VALUES($1,1,$2,'initial',$3)`, result.ID, answer, model)
+	}
 	if err == nil {
 		err = tx.Commit()
 	}
@@ -376,17 +389,7 @@ func (s server) patchAnnotation(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	result, err := scanAnnotation(s.app.DB.QueryRowContext(ctx, `UPDATE t_annotation SET answer=$1, edited=true
-		WHERE id=$2 AND user_id=$3 RETURNING `+annotationCols, *answer, id, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		platform.Error(w, http.StatusForbidden, "无权修改该批注")
-		return
-	}
-	if err != nil {
-		databaseError(w, err)
-		return
-	}
-	platform.JSON(w, http.StatusOK, result)
+	s.saveVersion(w, ctx, userID, id, "edit", *answer, "", 0)
 }
 
 func (s server) deleteAnnotation(w http.ResponseWriter, r *http.Request) {

@@ -44,8 +44,8 @@ check('request.js 的 baseURL / withCredentials 保持原样', () => {
   assert.equal(request.defaults.withCredentials, true)
 })
 
-check('导出恰好四个薄封装 get / ask / patch / remove', () => {
-  assert.deepEqual(Object.keys(api).sort(), ['ask', 'get', 'patch', 'remove'])
+check('批注与版本 API 导出', () => {
+  assert.deepEqual(Object.keys(api).sort(), ['adopt', 'ask', 'get', 'historyOf', 'patch', 'remove', 'versionAction'])
 })
 
 // --- #4 GET /annotations ---
@@ -107,10 +107,11 @@ check('#5 组件派生字段（children / stale / groupKey / answer）未透传'
 })
 check('#5 返回新建的单条批注（不是数组）', () => assert.deepEqual(topRow, flat[0]))
 
-await api.ask({ ...askBase, parentId: 12, quote: '余弦相似度' })
+await api.ask({ ...askBase, parentId: 12, parentVersion: 3, quote: '余弦相似度' })
 check('#5 子批注带 parentId，且 blockKey 仍由调用方传、后端继承父', () => {
   const b = bodyOf(last())
   assert.equal(b.parentId, 12)
+  assert.equal(b.parentVersion, 3)
   assert.equal(b.blockKey, 'p-1')
   assert.equal(b.quote, '余弦相似度')
 })

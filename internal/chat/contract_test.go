@@ -54,6 +54,9 @@ func TestChatValidationPrecedesAuthentication(t *testing.T) {
 
 func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	db := openContractDB(t)
+	if err := dbschema.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
 	model := mockStudyModel(t)
 	defer model.Close()
 	app := &platform.App{DB: db, HistoryChars: 8000,
@@ -169,6 +172,32 @@ func TestChatAndAnnotationContractsWithPostgres(t *testing.T) {
 	var edited annotation
 	if err := json.Unmarshal(result.Body.Bytes(), &edited); err != nil || !edited.Edited || edited.Answer != "改过" || edited.Quote != root.Quote {
 		t.Fatalf("unexpected edited annotation %s, error %v", result.Body, err)
+	}
+	v1 := map[string]int{"version": 1}
+	doContractRequest(t, mux, otherCookie, "GET", rootURL+"/versions", nil, 403)
+	doContractRequest(t, mux, ownerCookie, "POST", rootURL+"/regenerate", v1, 200)
+	doContractRequest(t, mux, ownerCookie, "POST", rootURL+"/reviews", v1, 200)
+	result = doContractRequest(t, mux, ownerCookie, "GET", rootURL+"/versions", nil, 200)
+	var history struct {
+		Selected int
+		Versions []struct {
+			Answer  string
+			Reviews []struct {
+				ID      int64
+				Verdict string
+			}
+		}
+	}
+	if err := json.Unmarshal(result.Body.Bytes(), &history); err != nil || history.Selected != 2 || len(history.Versions) != 3 || history.Versions[2].Answer != "新答案" || len(history.Versions[0].Reviews) != 1 || history.Versions[0].Reviews[0].Verdict != "发现错误" {
+		t.Fatal(result.Body.String(), err)
+	}
+	fix := map[string]int64{"version": 2, "reviewId": history.Versions[0].Reviews[0].ID}
+	doContractRequest(t, mux, ownerCookie, "POST", rootURL+"/correct", fix, 400)
+	fix["version"] = 1
+	doContractRequest(t, mux, ownerCookie, "POST", rootURL+"/correct", fix, 200)
+	result = doContractRequest(t, mux, ownerCookie, "PUT", rootURL+"/selected-version", v1, 200)
+	if err := json.Unmarshal(result.Body.Bytes(), &edited); err != nil || edited.Answer != root.Answer || edited.Edited || edited.Count != 4 || child.ParentVersion == nil || *child.ParentVersion != 1 {
+		t.Fatal(result.Body.String(), err)
 	}
 	doContractRequest(t, mux, otherCookie, "DELETE", rootURL, nil, 403)
 	result = doContractRequest(t, mux, ownerCookie, "DELETE", rootURL, nil, 200)
@@ -348,9 +377,13 @@ func mockStudyModel(t *testing.T) *httptest.Server {
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"## 笔记\\n一个知识点\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-		case annotationPrompt, childAnnotationPrompt:
-			if request.Stream || !strings.Contains(last.Content, "知识点") ||
-				(first.Content == childAnnotationPrompt && !strings.Contains(last.Content, "上下文里的解释。")) {
+		case reviewPrompt:
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"发现错误\n请核对数值。"}}]}`)
+		case annotationPrompt + "独立解答最后一个问题。", childAnnotationPrompt + "请独立核实审查意见，给出可直接替换的完整修正版。":
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"新答案"}}]}`)
+		case annotationPrompt, annotationPrompt + widgetPrompt, childAnnotationPrompt:
+			if request.Stream || !strings.Contains(request.Messages[1].Content, "知识点") ||
+				(first.Content == childAnnotationPrompt && (len(request.Messages) != 4 || request.Messages[2].Role != "assistant" || request.Messages[2].Content != "上下文里的解释。")) {
 				t.Errorf("bad annotation model fields: %+v", request)
 			}
 			w.Header().Set("Content-Type", "application/json")

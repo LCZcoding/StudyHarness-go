@@ -27,7 +27,11 @@ func apiIndex(routes []apiRoute) map[string]any {
 		"post /notes/folders":                          jsonBody("name", "name:s"),
 		"put /notes/folders/{folderId}":                jsonBody("name", "name:s"),
 		"put /notes/{messageId}":                       jsonBody("content", "content:s"),
-		"post /annotations/ask":                        jsonBody("targetType targetId quote question", "targetType:s targetId:s blockKey:s quote:s question:s parentId:i"),
+		"post /annotations/ask":                        jsonBody("targetType targetId quote question", "targetType:s targetId:s blockKey:s quote:s question:s parentId:i parentVersion:i"),
+		"put /annotations/{id}/selected-version":       jsonBody("version", "version:i"),
+		"post /annotations/{id}/regenerate":            jsonBody("version", "version:i"),
+		"post /annotations/{id}/reviews":               jsonBody("version", "version:i"),
+		"post /annotations/{id}/correct":               jsonBody("version reviewId", "version:i reviewId:i"),
 		"patch /annotations/{id}":                      jsonBody("answer", "answer:s"),
 		"post /knowledge-items":                        jsonBody("title content", "title:s content:s folderId:u sourceFilename:s"),
 		"post /knowledge-items/upload":                 requestBody("multipart/form-data", "file", "title:s file:f folderId:u"),
@@ -110,7 +114,7 @@ func apiIndex(routes []apiRoute) map[string]any {
 			operation["parameters"] = params
 		}
 		if body := bodies[route.method+" "+route.path]; body != nil {
-			if route.method == "post" && route.path == "/annotations/ask" {
+			if route.method == "post" && strings.HasPrefix(route.path, "/annotations/") {
 				form := requestBody("multipart/form-data", "request image", "request:f image:f")
 				body["content"].(map[string]any)["multipart/form-data"] = form["content"].(map[string]any)["multipart/form-data"]
 			}
@@ -200,6 +204,11 @@ func setupAPIIndex(api *gin.RouterGroup) {
 		{"put", "/notes/{messageId}", "保存笔记正文", "200", false, false},
 		{"get", "/annotations", "查询批注", "200", false, false},
 		{"post", "/annotations/ask", "创建批注或追问", "200", false, false},
+		{"get", "/annotations/{id}/versions", "批注版本与审查记录", "200", false, false},
+		{"put", "/annotations/{id}/selected-version", "采纳版本", "200", false, false},
+		{"post", "/annotations/{id}/regenerate", "独立重新生成", "200", false, false},
+		{"post", "/annotations/{id}/reviews", "快速审查", "200", false, false},
+		{"post", "/annotations/{id}/correct", "生成修正版", "200", false, false},
 		{"patch", "/annotations/{id}", "编辑批注", "200", false, false},
 		{"delete", "/annotations/{id}", "删除批注", "200", false, false},
 		{"get", "/knowledge-items", "查询资料", "200", false, false},

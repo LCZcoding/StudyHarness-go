@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { openBrowserModel } from './browserKey.js'
 
-const modelPosts = /^\/(?:study-guides\/analyze|quiz\/(?:generate|[^/]+\/(?:attempt|help))|review\/start|practice\/guide|annotations\/ask|knowledge-items(?:\/upload)?)$/
+const modelPosts = /^\/(?:study-guides\/analyze|quiz\/(?:generate|[^/]+\/(?:attempt|help))|review\/start|practice\/guide|annotations\/(?:ask|\d+\/(?:regenerate|reviews|correct))|knowledge-items(?:\/upload)?)$/
 const defaultAdapter = axios.getAdapter(axios.defaults.adapter)
 
 // Axios 实例：用于普通 REST 请求

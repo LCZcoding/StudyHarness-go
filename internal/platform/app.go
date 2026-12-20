@@ -100,21 +100,31 @@ func (a *App) ExplainImage(ctx context.Context, userID, system, prompt, dataURL 
 var ErrIncompleteAnswer = errors.New("model reached its output limit")
 
 func (a *App) completeMessage(ctx context.Context, userID, scene, system string, input Message) (string, error) {
-	start := time.Now()
 	messages := []Message{input}
 	if system != "" {
 		messages = append([]Message{{Role: "system", Content: system}}, messages...)
 	}
+	answer, _, err := a.CompleteMessages(ctx, userID, scene, messages)
+	return answer, err
+}
+
+// CompleteMessages retains role boundaries and the model used for each saved answer.
+func (a *App) CompleteMessages(ctx context.Context, userID, scene string, messages []Message) (string, string, error) {
+	start := time.Now()
 	client, err := a.ModelClient(ctx, userID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	response, err := client.Complete(ctx, Request{Messages: messages})
 	if err == nil && response.LengthLimited && strings.HasPrefix(scene, "ANNOTATION") {
 		err = ErrIncompleteAnswer
 	}
 	a.Record(ctx, userID, scene, start, response, err)
-	return response.Text, err
+	model := ""
+	if client != nil {
+		model = client.Model
+	}
+	return response.Text, model, err
 }
 
 func (a *App) Record(ctx context.Context, userID, scene string, started time.Time, result Response, callErr error) {

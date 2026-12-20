@@ -136,7 +136,7 @@ function cancel(event) {
   width: min(100%, calc(var(--preview-max-height) * var(--page-ratio)));
   margin-inline: auto;
   background: #fff;
-  box-shadow: 0 1px 3px #342d261f, 0 14px 36px #342d2616;
+  box-shadow: 0 2px 12px #19242f12;
 }
 .sheet img, .sheet :deep(canvas) {
   width: 100%;
@@ -152,12 +152,12 @@ function cancel(event) {
   position: absolute;
   pointer-events: none;
   box-sizing: border-box;
-  background: #ffdc493d;
-  border: 1px solid #c48b18ad;
+  background: #3459da16;
+  border: 1px solid #3459da99;
 }
 .region {
-  border: 2px solid #98600d;
-  background: #ffdc4959;
+  border: 2px solid #3459da;
+  background: #3459da26;
   outline: 1px solid #fff9;
 }
 </style>

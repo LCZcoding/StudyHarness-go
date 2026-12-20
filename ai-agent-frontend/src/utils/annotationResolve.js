@@ -65,7 +65,7 @@ export function resolve(blocks = [], flat = []) {
       a.groupKey = hit ? hit.key : null
     } else {
       const parent = byId.get(a.parentId)
-      a.stale = !parent || !String(parent.answer ?? '').includes(String(a.quote ?? ''))
+      a.stale = !parent || (!a.parentVersion && !String(parent.answer ?? '').includes(String(a.quote ?? '')))
       a.groupKey = parent ? parent.groupKey : null
     }
   }

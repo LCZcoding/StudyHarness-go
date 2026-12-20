@@ -1,9 +1,9 @@
 import request from './request.js'
 
 /**
- * 批注四接口的前端薄封装，对应 plan.md 5.2 #4~#7 与 T006 的 AnnotationController。
+ * 批注与版本接口。
  *
- * 四个函数只做「拼路径 / 拼请求体」，不缓存、不重试、不吞错误：
+ * 只做「拼路径 / 拼请求体」，不缓存、不重试、不吞错误：
  *   - 身份靠 request.js 的 withCredentials 带 JSESSIONID，接口不收 userId；
  *   - 失败是 400 / 401 / 403 / 500 + { message }，由调用方用 utils/apiError.js
  *     的 redirectOn401 / messageOf 处理，封装层不拼业务文案；
@@ -47,18 +47,26 @@ export const ask = (payload, image) => {
     quote: payload.quote,
     question: payload.question
   }
-  if (payload.parentId != null) body.parentId = payload.parentId
+  if (payload.parentId != null) {
+    body.parentId = payload.parentId
+    if (payload.parentVersion) body.parentVersion = payload.parentVersion
+  }
   if (payload.targetType === 'DOCUMENT' && payload.parentId == null && !image && payload.pageContext) {
     const { start, text } = payload.pageContext
     body.pageContext = { start, text }
   }
+  return modelPost('/annotations/ask', body, image, payload.signal)
+}
+
+function modelPost(url, body, image, signal) {
+  const config = { timeout: 90000, signal }
   if (image) {
     const form = new FormData()
     form.append('request', new Blob([JSON.stringify(body)], { type: 'application/json' }))
     form.append('image', image, 'selection.jpg')
-    return request.post('/annotations/ask', form, { timeout: 90000 })
+    return request.post(url, form, config)
   }
-  return request.post('/annotations/ask', body, payload.targetType === 'DOCUMENT' ? { timeout: 90000 } : undefined)
+  return request.post(url, body, config)
 }
 
 /**
@@ -82,3 +90,8 @@ export const patch = (id, answer) =>
  * 删除前要提示的 N 由前端用 #4 已组好的树自己算，没有预检接口。
  */
 export const remove = (id) => request.delete(`/annotations/${id}`)
+
+export const historyOf = id => request.get(`/annotations/${id}/versions`)
+export const adopt = (id, version) => request.put(`/annotations/${id}/selected-version`, { version })
+export const versionAction = (id, action, version, reviewId, image, signal) =>
+  modelPost(`/annotations/${id}/${action}`, { version, reviewId }, image, signal)
