@@ -763,10 +763,11 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
   await expect(page.getByRole('link', { name: /Notes 学习笔记站/ })).toHaveAttribute('href', friendURL)
 
   await page.goto('/materials')
-  await page.locator('input[accept*=".md"]').setInputFiles({
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到未分类' }).click()
+  await (await picker).setFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
   })
-  await page.getByRole('button', { name: '确认导入' }).click()
   await page.getByRole('button', { name: '开始阅读源文件' }).click()
   await expect(page.locator('.doc-body .katex')).toHaveCount(4)
   await expect(page.locator('.doc-body .katex-display')).toHaveCount(2)
@@ -981,7 +982,7 @@ test('系统深色偏好、手动切换与反馈入口', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', 'mailto:3602875868@qq.com')
 })
 
-test('选文件后选择目录，取消不上传，确认导入后进入阅读器', async ({ page }) => {
+test('从文件夹直接导入，取消后可换文件夹并进入阅读器', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'math', name: '数学' }, { id: 'ml', name: '机器学习' }]
   const uploads = []
@@ -991,18 +992,17 @@ test('选文件后选择目录，取消不上传，确认导入后进入阅读�
     return route.fulfill({ json: { ...pdf, folderId: 'ml' } })
   })
   await page.goto('/materials?folder=math')
-  const input = page.locator('input[accept*=".ppt"]')
-  const file = { name: filename, mimeType: 'application/pdf', buffer: samplePDF() }
-  await input.setInputFiles(file)
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText(filename)
-  await expect(dialog.locator('select')).toHaveValue('root')
-  await dialog.getByText('取消').click()
+  async function choose(folder) {
+    const picker = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到' + folder }).click()
+    return picker
+  }
+  await (await choose('数学')).setFiles([])
   expect(uploads).toHaveLength(0)
-  await input.setInputFiles(file)
-  await dialog.locator('select').selectOption({ label: '机器学习' })
-  expect(uploads).toHaveLength(0)
-  await dialog.getByText('确认导入').click()
+  await (await choose('机器学习')).setFiles({
+    name: filename, mimeType: 'application/pdf', buffer: samplePDF()
+  })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('canvas')).toBeVisible()
   expect(uploads).toHaveLength(1)
   expect(uploads[0]).toContain('name="folderId"\r\n\r\nml')
@@ -1426,10 +1426,11 @@ test('Markdown 端到端：聊天分段响应', async ({ page }) => {
 test('Markdown 端到端：导入后阅读正文', async ({ page }) => {
   await stubSite(page)
   await page.goto('/materials')
-  await page.locator('input[accept*=".md"]').setInputFiles({
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到未分类' }).click()
+  await (await picker).setFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(comparison)
   })
-  await page.getByRole('button', { name: '确认导入' }).click()
   await page.getByRole('button', { name: '开始阅读源文件' }).click()
   await checkComparison(page.locator('.doc-body'))
 })

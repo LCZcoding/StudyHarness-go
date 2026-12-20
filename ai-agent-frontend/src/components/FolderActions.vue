@@ -1,8 +1,8 @@
 <script setup>
 import { onUnmounted, ref, useId } from 'vue'
 
-defineProps({ group: Object, guides: Object, disabled: Boolean, ready: Boolean })
-defineEmits(['start', 'rename'])
+defineProps({ group: Object, guides: Object, disabled: Boolean, ready: Boolean, canImport: Boolean, maxMb: Number })
+defineEmits(['start', 'rename', 'import'])
 
 const formats = [
   { view: 'notes', name: '知识点总结', description: '逐条查看知识点、公式和例题讲解，可跳回原文或继续追问。', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
@@ -61,6 +61,10 @@ onUnmounted(hideTip)
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>
       重命名
     </button>
+    <button type="button" class="import-file" :disabled="!canImport"
+      :aria-label="'导入 PDF / PPT / Markdown / TXT 到' + group.name"
+      :title="'支持 .pdf、.ppt、.pptx，最多 ' + maxMb + ' MB / 200 页；.md、.markdown、.txt 最多 5 MB'"
+      @click.stop.prevent="$emit('import')">导入 PDF / PPT / Markdown / TXT</button>
     <span v-if="guides?.latest" class="read-set">
       <RouterLink v-for="f in formats" :key="f.view" :class="['read', f.view]" draggable="false" v-bind="tipAttrs(f)"
         :to="{ name: 'study-guide', params: { guideId: guides.latest.id }, query: { view: f.view } }"
@@ -126,7 +130,7 @@ onUnmounted(hideTip)
 .create-set, .read-set { margin-left: auto; }
 .notes { --tone: #146960; }
 .map { --tone: #6043a6; }
-.rename { --tone: var(--ink-soft); }
+.rename, .import-file { --tone: var(--ink-soft); }
 button, .read {
   display: inline-flex;
   align-items: center;
@@ -160,6 +164,7 @@ button:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 700px) {
   .folder-actions { display: contents; }
   .rename { grid-column: 2; grid-row: 1; }
+  .import-file { grid-column: 1 / -1; }
   .create-set { grid-column: 1 / -1; }
   .read-set { grid-column: 1 / -1; display: grid; grid-template-columns: 1.1fr 1fr; }
   button, .read { font-size: 12px; padding-inline: 3px; gap: 3px; }

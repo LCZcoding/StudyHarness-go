@@ -6,16 +6,6 @@
       <h1>学习资料</h1>
       <p>按课程或主题整理讲义、PDF 和 PPT。</p>
       <div class="top-actions">
-        <button
-          type="button" class="btn ghost" :disabled="importing || !canAddMaterial"
-          :title="'支持 .pdf、.ppt、.pptx，最多 ' + maxStudyDocumentMB + ' MB / 200 页'"
-          @click="documentInput?.click()"
-        >
-          {{ importing ? '导入中…' : '导入 PDF / PPT' }}
-        </button>
-        <button type="button" class="btn ghost" :disabled="uploading || !canAddMaterial" @click="pickFile">
-          {{ uploading ? '处理中…' : '上传md或txt' }}
-        </button>
         <button type="button" class="btn primary" :disabled="!canAddMaterial" @click="openPaste">粘贴文本</button>
       </div>
     </header>
@@ -41,7 +31,8 @@
               <FolderLabel :name="group.name" :count="group.items.length" :incomplete="incomplete" :grip="!!group.folder">
                 <FolderActions :group="group" :guides="launcher?.byFolder.get(group.id)"
                   :ready="launcher?.ready" :disabled="incomplete || launcher?.busy" @start="launcher.start(group, $event)"
-                  @rename="editFolder(group.folder)" />
+                  :can-import="canAddMaterial && !importing && !uploading" :max-mb="maxStudyDocumentMB"
+                  @import="pickDocument(group.folder?.id)" @rename="editFolder(group.folder)" />
               </FolderLabel>
             </summary>
             <details v-if="launcher?.byFolder.get(group.id)?.history.length" class="versions">
@@ -147,7 +138,7 @@
       @cancel.prevent="closeOrganizer">
       <form v-if="organizer" @submit.prevent="saveOrganizer">
         <h3 id="organizer-title">{{ organizerTitle }}</h3>
-        <label v-if="organizer.document || organizer.file" class="field">
+        <label v-if="organizer.document" class="field">
           <span>目标文件夹</span>
           <select v-model="organizerValue" required autofocus :disabled="organizerBusy">
             <option value="root">未分类</option>
@@ -162,7 +153,7 @@
         <div class="dialog-foot">
           <button type="button" class="btn" :disabled="organizerBusy" @click="closeOrganizer">取消</button>
           <button type="submit" class="btn primary" :disabled="organizerBusy || !organizerValue">
-            {{ organizerBusy ? '保存中…' : organizer.file ? '确认导入' : organizer.document ? '移动' : '保存' }}
+            {{ organizerBusy ? '保存中…' : organizer.document ? '移动' : '保存' }}
           </button>
         </div>
       </form>
@@ -265,8 +256,7 @@
       </div>
     </div>
 
-    <input ref="fileInput" type="file" accept=".md,.txt,.pdf" hidden @change="onFilePicked" />
-    <input ref="documentInput" type="file" accept=".pdf,.ppt,.pptx" hidden @change="onDocumentPicked" />
+    <input ref="documentInput" type="file" accept=".pdf,.ppt,.pptx,.md,.markdown,.txt" hidden @change="onDocumentPicked" />
   </div>
 </template>
 
@@ -308,7 +298,6 @@ const pasteError = ref('')
 const saving = ref(false)
 
 const uploading = ref(false)
-const fileInput = ref(null)
 const studyDocuments = ref([])
 const maxStudyDocumentMB = 50
 const documentInput = ref(null)
@@ -428,7 +417,6 @@ const organizerBusy = ref(false)
 const organizerTitle = computed(() => {
   const action = organizer.value
   if (action?.rename) return '重命名文件'
-  if (action?.file) return `导入 ${action.file.name}`
   if (action?.document) return `移动 ${action.document.docTitle || action.document.filename}`
   return action?.folder ? '重命名文件夹' : '新建文件夹'
 })
@@ -464,20 +452,6 @@ async function saveOrganizer() {
   const action = organizer.value
   const value = organizerValue.value.trim()
   if (!action || !value || organizerBusy.value) return
-  if (action.file) {
-    const folderId = value === 'root' ? undefined : value
-    closeOrganizer()
-    documentStatus.value = ''
-    importFile.value = action.file.name
-    importLabel.value = action.type === 'study' ? '正在上传并解析课件…' : '正在上传并整理章节…'
-    slow.value = false
-    const timer = setTimeout(() => { slow.value = true }, 8000)
-    try {
-      if (action.type === 'study') await importDocument(action.file, folderId)
-      else await uploadChapters(action.file, folderId)
-    } finally { clearTimeout(timer) }
-    return
-  }
   organizerBusy.value = true
   organizerError.value = ''
   try {
@@ -567,16 +541,42 @@ function removeKnowledgeDocuments(sectionIds) {
   docs.value = docs.value.filter(document => !document.sections.some(section => removed.has(section.knowledgeItemId)))
 }
 
+let importFolderId
+function pickDocument(folderId) {
+  importFolderId = folderId
+  documentInput.value?.click()
+}
+
+async function runImport(file, type, folderId) {
+  documentStatus.value = ''
+  importFile.value = file.name
+  importLabel.value = type === 'study' ? '正在上传并解析课件…' : '正在上传并整理章节…'
+  slow.value = false
+  const timer = setTimeout(() => { slow.value = true }, 8000)
+  try {
+    if (type === 'study') await importDocument(file, folderId)
+    else await uploadChapters(file, folderId)
+  } finally { clearTimeout(timer) }
+}
+
 async function onDocumentPicked(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
-  if (!file || importing.value || !canAddMaterial.value) return
+  if (!file || importing.value || uploading.value || !canAddMaterial.value) return
+  error.value = ''
   documentError.value = ''
-  if (file.size > maxStudyDocumentMB * 1024 * 1024) {
-    documentError.value = '请选择 ' + maxStudyDocumentMB + ' MB 以内的 PDF 或 PowerPoint 文件'
+  documentStatus.value = ''
+  const study = /\.(pdf|ppt|pptx)$/i.test(file.name)
+  if (!study && !/\.(md|markdown|txt)$/i.test(file.name)) {
+    documentError.value = '请选择 PDF、PPT、PPTX、Markdown 或 TXT 文件'
     return
   }
-  await showOrganizer({ file, type: 'study' }, 'root')
+  const limit = study ? maxStudyDocumentMB : 5
+  if (file.size > limit * 1024 * 1024) {
+    documentError.value = '文件大小不能超过 ' + limit + ' MB'
+    return
+  }
+  await runImport(file, study ? 'study' : 'knowledge', importFolderId)
 }
 
 async function importDocument(file, folderId) {
@@ -686,38 +686,17 @@ async function savePaste() {
   }
 }
 
-function pickFile() {
-  fileInput.value?.click()
-}
-
-async function onFilePicked(event) {
-  const file = event.target.files?.[0]
-  // 先清空 value：否则连续选同一个文件不会再触发 change
-  event.target.value = ''
-  if (!file || !canAddMaterial.value) return
-  error.value = ''
-  if (file.size > 5 * 1024 * 1024) {
-    error.value = '章节资料文件请控制在 5 MB 以内'
-    return
-  }
-  await showOrganizer({ file, type: 'knowledge' }, 'root')
-}
-
 async function uploadChapters(file, folderId) {
   uploading.value = true
   startElapsed()
   try {
     let text
     try {
-      if (/\.(md|txt)$/i.test(file.name)) text = await file.text()
-      if (/\.pdf$/i.test(file.name)) {
-        const { extractPdfText } = await import('../utils/pdfPreview.js')
-        text = await extractPdfText(file)
-      }
+      text = await file.text()
     } catch {
       // 浏览器无法提取文字时，由服务端上传入口继续解析并返回具体错误。
     }
-    if (text?.trim() && (!/\.pdf$/i.test(file.name) || text.length >= 100) && text.length <= 200_000) {
+    if (text?.trim() && text.length <= 200_000) {
       const dot = file.name.lastIndexOf('.')
       const stem = dot > 0 ? file.name.slice(0, dot) : file.name
       const title = stem.trim() ? stem.slice(0, 100) : '未命名资料'
