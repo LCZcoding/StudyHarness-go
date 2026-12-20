@@ -19,10 +19,11 @@ function ids(el){
   if (!el) return []
   const noteIds=el.dataset.notes || el.dataset.hoverNotes
   if(noteIds) return noteIds.split(',').map(Number).filter(id=>props.tree.has(id))
-  const parent=el.closest('[data-annotation-id]')?.dataset.annotationId
+  const source=el.closest('[data-annotation-id]')?.dataset
+  const parent=source?.annotationId
   const block=el.closest('[data-block-key]')?.dataset.blockKey
   return [...props.tree.values()].filter(n=>n.quote===el.textContent &&
-    (parent ? n.parentId===Number(parent) : block && !n.parentId && n.groupKey===block)).map(n=>n.id)
+    (parent ? n.parentId===Number(parent) && (n.parentVersion || 1)===Number(source.version || 1) : block && !n.parentId && n.groupKey===block)).map(n=>n.id)
 }
 const selector='mark.quote-hit,[data-notes]'
 function card(id){return root.querySelector('[data-annotation-id="'+Number(id)+'"]')}

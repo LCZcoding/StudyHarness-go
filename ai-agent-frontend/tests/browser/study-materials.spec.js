@@ -1536,3 +1536,57 @@ test('旧版讲义自然排序、筛选、恢复位置和导图双向定位', as
   await expect.poll(async()=>(await chapter.boundingBox()).x-start.x).toBeGreaterThan(60)
   expect(calls).toEqual(['GET','GET'])
 })
+
+test('批注版本隔离、审查、原图追问及采纳', async ({ page }) => {
+  await stubSite(page)
+  const root = { id: 1, blockKey: 'p-1-v-0-0-500-500', quote: '框选图像', question: '解答', answer: '旧答案', selectedVersion: 1, versionCount: 1 }
+  const notes = [root, { ...root, id: 2, parentId: 1, parentVersion: 1, question: '旧追问', quote: '旧答案' }]
+  const versions = [{ version: 1, answer: root.answer, kind: 'initial', reviews: [] }]
+  await page.route('**/annotations?**', r => r.fulfill({ json: notes }))
+  await page.route('**/annotations/1/versions', r => r.fulfill({ json: { selected: root.selectedVersion, versions } }))
+  await page.route('**/annotations/1/regenerate', r => {
+    expect(r.request().postDataBuffer().includes('image/jpeg')).toBeTruthy()
+    versions.push({ version: 2, answer: '新答案', kind: 'regenerate', reviews: [] })
+    root.versionCount++
+    return r.fulfill({ json: { version: 2 } })
+  })
+  await page.route('**/annotations/1/reviews', r => {
+    expect(r.request().postDataBuffer().includes('"version":2')).toBeTruthy()
+    versions[1].reviews.push({ id: 5, verdict: '发现错误', report: '核对时长' })
+    root.reviewed = true
+    return r.fulfill({ json: { reviewId: 5 } })
+  })
+  await page.route('**/annotations/1/selected-version', r => {
+    root.selectedVersion = r.request().postDataJSON().version
+    root.answer = versions[root.selectedVersion - 1].answer
+    return r.fulfill({ json: root })
+  })
+  await page.route('**/annotations/ask', r => {
+    const body = r.request().postDataBuffer()
+    expect(body.includes('image/jpeg') && body.includes('"parentVersion":2')).toBeTruthy()
+    notes.push({ ...root, id: 3, parentId: 1, parentVersion: 2, question: '新追问', answer: '已核对' })
+    return r.fulfill({ json: notes.at(-1) })
+  })
+  await page.goto('/materials')
+  await page.getByRole('link', { name: '开始阅读源文件' }).click()
+  await expect(page.locator('.sheet canvas')).toBeVisible()
+  const card = page.locator('[data-annotation-id="1"]')
+  const click = name => card.getByRole('button', { name, exact: true }).click()
+  await click('重新生成')
+  await expect(card).toContainText('新答案')
+  await expect(card.locator('.fold-toggle')).toHaveCount(0)
+  await click('审查')
+  await expect(card).toContainText('核对时长')
+  await click('追问')
+  await page.locator('#document-follow-up').fill('新追问')
+  await page.locator('.follow-up-ask .send').click()
+  await expect(page.locator('[data-annotation-id="3"]')).toBeVisible()
+  await click('上一版')
+  await expect(page.locator('[data-annotation-id="2"]')).toBeVisible()
+  await expect(card).not.toContainText('核对时长')
+  await click('对比')
+  await page.getByRole('dialog').getByText('采纳此版').click()
+  await expect(card).toContainText('已采纳')
+  await page.reload()
+  await expect(card).toContainText('新答案')
+})

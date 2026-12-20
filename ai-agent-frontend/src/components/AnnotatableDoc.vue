@@ -51,10 +51,11 @@
       <Teleport to="body">
         <div v-if="pending" ref="askPanelRef" class="ask-panel" :style="askStyle">
           <div class="ask-head">
-            <span>{{ pending.parentId ? '在解释里选词追问' : '就这句话提问' }}</span>
+            <span>{{ pending.parentId ? '继续追问' : '就这句话提问' }}</span>
             <button type="button" class="ask-close" aria-label="取消提问" @click="cancelAsk">×</button>
           </div>
-          <div class="ask-quote" :title="pending.quote">{{ pending.quote }}</div>
+          <div class="ask-quote" :title="pending.quote"><span v-if="pending.parentVersion">V{{ pending.parentVersion }} · </span>{{ pending.quote }}</div>
+          <FollowupHints v-if="pending.parentId && !question && !busy" @pick="question = $event" />
           <textarea
             ref="askInputRef"
             v-model="question"
@@ -124,7 +125,8 @@ import DocumentAnnotationAnswer from './DocumentAnnotationAnswer.vue'
 const browser = typeof window !== 'undefined'
 const links = ref()
 import { askKey } from '../utils/askKey.js'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, provide, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import FollowupHints from './FollowupHints.vue'
 import AnnotationCard from './AnnotationCard.vue'
 import { splitBlocks } from '../utils/markdown.js'
 import { get, ask } from '../api/annotations.js'
@@ -159,6 +161,9 @@ const emit = defineEmits(['save', 'cancel', 'unauthorized'])
 // T015 返工后要求：折叠状态由本组件按 id 共享给整棵卡片树，
 // 编辑 / 删除后重新 get() + resolve() 重建列表时不会把用户点开的链合上。
 const expanded = provideExpandedIds()
+provide('annotationFollow', (note, parentVersion, trigger) => {
+  if (!busy.value) openAsk({ quote: '整条回答', blockKey: note.blockKey, parentId: note.id, parentVersion }, trigger)
+})
 if (Array.isArray(props.initialExpandedIds)) expanded.openAll(props.initialExpandedIds)
 
 const layoutRef = ref(null)
@@ -347,11 +352,11 @@ function onMouseUp(e) {
       showNotice('找不到这条批注，请刷新后重试')
       return
     }
-    if (!String(parent.answer ?? '').includes(quote)) {
+    if (!anchorEl.closest('.answer') || !focusEl.closest('.answer')) {
       showNotice('请在批注的解释里选词追问')
       return
     }
-    openAsk({ quote, blockKey: parent.blockKey, parentId })
+    openAsk({ quote, blockKey: parent.blockKey, parentId, parentVersion: Number(card.dataset.version) })
     return
   }
 
@@ -407,7 +412,7 @@ function stopFollowing() {
   following = false
 }
 
-function openAsk(next) {
+function openAsk(next, trigger) {
   if (quoteTooLong(next.quote)) {
     showNotice('选中的文字最多 300 字，请选短一点')
     return
@@ -423,7 +428,7 @@ function openAsk(next) {
   // clone 一份 Range：聚焦输入框会清掉浏览器选区，但定位仍要按原选区算
   const sel = typeof window === 'undefined' ? null : window.getSelection?.()
   stopFollowing()
-  anchorRange = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null
+  anchorRange = trigger || (sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null)
   pending.value = next
   question.value = ''
   showNotice('')
@@ -473,7 +478,7 @@ async function submitAsk() {
       blockKey: p.blockKey,
       quote: p.quote,
       question: q,
-      parentId: p.parentId
+      parentId: p.parentId, parentVersion: p.parentVersion
     })
     cancelAsk()
     await load()

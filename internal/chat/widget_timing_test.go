@@ -22,7 +22,7 @@ func TestWidgetTimingLive(t *testing.T) {
 	}
 	client := platform.Client{BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-flash", APIKey: key}
 	prior := "用平方损失演示梯度下降。\n\n```study-widget\n" + `{"version":1,"type":"gradient_descent","title":"梯度下降","props":{"learningRate":0.1}}` + "\n```"
-	chain := []annotation{{Quote: "梯度下降", Answer: prior}}
+
 	for _, tc := range []struct {
 		name, system, question, want string
 		history                      bool
@@ -35,7 +35,7 @@ func TestWidgetTimingLive(t *testing.T) {
 		{"practice", GuidePrompt, "考考我刚才学的内容。", "quiz", true},
 		{"slides", documentAnnotationPrompt, "原页页码：3\n引用：主成分分析选择投影方差最大的方向。\n问题：这句话怎么理解？", "pca", false},
 		{"note", annotationPrompt, topAnnotationContext("直线 y=ax 的斜率为 a。", "直线 y=ax 的斜率为 a。", "这个参数怎么影响直线？"), "function_plot", false},
-		{"child", childAnnotationPrompt, childAnnotationContext(chain, "平方损失", "这里为什么要平方？"), "", false},
+		{"child", childAnnotationPrompt, "引用：平方损失。这里为什么要平方？", "", true},
 		{"flashcard", GuidePrompt, "把梯度下降的定义做成一张记忆卡片。", "flashcard", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,6 +45,9 @@ func TestWidgetTimingLive(t *testing.T) {
 			messages := []platform.Message{{Role: "system", Content: tc.system}}
 			if tc.history {
 				messages = append(messages, platform.Message{Role: "user", Content: "梯度下降怎么理解？"}, platform.Message{Role: "assistant", Content: prior})
+			}
+			if tc.system != GuidePrompt {
+				messages[0].Content = withWidgets(tc.system, tc.question)
 			}
 			req := platform.Request{Messages: append(messages, platform.Message{Role: "user", Content: tc.question})}
 			var r platform.Response

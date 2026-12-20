@@ -36,7 +36,7 @@
             </select>
           </nav>
           <div class="controls">
-            <button type="button" class="control" :disabled="!hasPreview || asking" @click="pickWholePage">整页问 AI</button>
+            <button type="button" class="control ask-page" :disabled="!hasPreview || asking" @click="pickWholePage">整页问 AI</button>
             <button
               type="button" class="control outline" :disabled="!hasPreview || asking" :aria-pressed="selecting"
               @click="toggleRegion"
@@ -167,7 +167,8 @@
         <label for="document-follow-up">在解释里追问</label>
         <button type="button" class="text-action" :disabled="asking" @click="cancelFollowUp">取消</button>
       </div>
-      <blockquote class="citation">{{ choice.quote }}</blockquote>
+      <blockquote class="citation">V{{ choice.parentVersion }} · {{ choice.quote }}</blockquote>
+      <FollowupHints v-if="!question && !asking" @pick="question = $event" />
       <textarea id="document-follow-up" v-model="question" @keydown="askKey($event, submit)" rows="3" maxlength="500" :disabled="asking"
         placeholder="你想继续了解什么？"
       ></textarea>
@@ -184,8 +185,9 @@ import { useReadingTime, duration } from '../utils/readingTime.js'
 import BackLink from '../components/BackLink.vue'
 import AnnotationLinks from '../components/AnnotationLinks.vue'
 import { askKey } from '../utils/askKey.js'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, provide, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FollowupHints from '../components/FollowupHints.vue'
 import AnnotationCard from '../components/AnnotationCard.vue'
 import DocumentAnnotationAnswer from '../components/DocumentAnnotationAnswer.vue'
 import StudyPagePreview from '../components/StudyPagePreview.vue'
@@ -359,9 +361,23 @@ function imageRegion(note) {
   const match = /^p-\d+-v-(\d+)-(\d+)-(\d+)-(\d+)$/.exec(note.blockKey)
   if (!match) return null
   const [, x, y, width, height] = match.map(Number)
-  if (!width || !height || x + width > 1000 || y + height > 1000) return null
+  if (!width || !height || x + width > 1001 || y + height > 1001) return null
   return { x, y, width, height }
 }
+async function recoverImage(note) {
+  if (!/^p-\d+-v(?:-|$)/.test(note.blockKey)) return
+  const region = imageRegion(note)
+  if (pageOf(note) !== page.value || (!region && !note.blockKey.endsWith('-v')) || !pagePreview.value)
+    throw new Error('无法恢复原图，请重新打开批注所在页面')
+  return pagePreview.value.capture(region)
+}
+provide('annotationImage', recoverImage)
+provide('annotationFollow', (note, parentVersion, range) => {
+  if (asking.value) return
+  closePreviewQuestion()
+  question.value = askError.value = ''
+  choice.value = { key: note.blockKey, quote: '整条回答', parentId: note.id, parentVersion, range }
+})
 const shownRegion = computed(() => activeAnnotation.value
   ? imageRegion(activeAnnotation.value) : choice.value?.region)
 const savedRegions = computed(() => {
@@ -635,7 +651,7 @@ function readFollowUpSelection(event) {
   annotationError.value = ''
   askError.value = ''
   question.value = ''
-  choice.value = { key: parent.blockKey, quote, parentId, range }
+  choice.value = { key: parent.blockKey, quote, parentId, parentVersion: Number(answer.closest('[data-annotation-id]').dataset.version), range }
 }
 
 watch(() => choice.value?.range, (range, _, onCleanup) => {
@@ -762,16 +778,16 @@ async function submit() {
   const documentId = id.value
   const number = page.value
   const originalScroll = margin.value?.scrollTop
-  const { key, quote, parentId, region, offset } = choice.value
+  const { key, quote, parentId, parentVersion, offset } = choice.value
   const prompt = question.value.trim()
   asking.value = true
   askError.value = ''
   try {
-    const image = !parentId && /^p-\d+-v(?:-|$)/.test(key) ? await pagePreview.value?.capture(region) : undefined
+    const image = await recoverImage({ blockKey: key })
     if (id.value !== documentId || page.value !== number) return
     const note = await ask({ targetType: 'DOCUMENT', targetId: documentId, blockKey: key, quote,
       pageContext: !parentId && Number.isInteger(offset) ? selectionContext(pageText.value, offset, quote) : undefined,
-      question: prompt, parentId }, image)
+      question: prompt, parentId, parentVersion }, image)
     if (id.value !== documentId) return
     if (page.value === number) {
       const original = activeAnnotation.value
@@ -798,12 +814,10 @@ async function submit() {
 
 <style scoped>
 .document-reader {
-  --paper: light-dark(#f3f0e9, #171819);
-  --panel: light-dark(#fffefa, #222326);
-  --edge: light-dark(#ded8cc, #404550);
-  --ink: light-dark(#29271f, #e8e9ee);
-  --muted: light-dark(#696355, #b8bfcc);
-  --accent: light-dark(#76501b, #efbd73);
+  --paper: light-dark(#f1f4fa, #141925);
+  --panel: var(--surface);
+  --edge: var(--line);
+  --muted: var(--ink-soft);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -824,7 +838,8 @@ async function submit() {
 .document-heading { min-width: 0; flex: 1; display: flex; align-items: center; gap: 12px; }
 h1 {
   margin: 0;
-  font: 600 clamp(16px, 1.5vw, 22px)/1.25 Georgia, 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 17px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -835,13 +850,13 @@ h1 {
   min-height: 36px;
   padding: 6px 11px;
   border: 1px solid var(--edge);
-  border-radius: 6px;
+  border-radius: var(--reader-radius);
   background: var(--panel);
   color: var(--ink);
   font-size: 13px;
 }
 .turn { flex: none; padding: 0; width: 32px; min-height: 44px; font-size: 24px; line-height: 1; }
-.control:hover:enabled, .control[aria-pressed="true"] { background: light-dark(#eee6d6, #373028); }
+.control:hover:enabled, .control[aria-pressed="true"] { background: var(--surface-soft); }
 .control:disabled, .text-action:disabled { cursor: default; opacity: .5; }
 .reader-body {
   min-height: 0;
@@ -884,7 +899,7 @@ h1 {
   .preview-tools { grid-template-columns: 1fr; justify-items: center; }
   .controls { justify-self: center; }
 }
-.outline { color: var(--accent); border-color: light-dark(#cbb68f, #efbd73); }
+.outline { color: var(--accent); border-color: var(--edge); }
 .desk {
   --preview-max-height: 100cqh;
   flex: 1;
@@ -922,13 +937,13 @@ h1 {
   max-height: calc(100dvh - 24px);
   overflow: auto;
 }
-.slide-ask-trigger { margin: 0; white-space: nowrap; box-shadow: 0 2px 8px #29271f38; }
+.slide-ask-trigger { margin: 0; white-space: nowrap; box-shadow: 0 2px 8px #19335e26; }
 .inline-composer, .slide-ask-limit {
   padding: 10px 12px;
   border: 1px solid var(--edge);
-  border-radius: 6px;
+  border-radius: var(--reader-radius);
   background: var(--panel);
-  box-shadow: 0 3px 14px #29271f38;
+  box-shadow: 0 3px 14px #19335e26;
 }
 .slide-ask-limit { width: max-content; max-width: 13rem; margin: 0; color: var(--accent); font-size: 12px; }
 .selection-hint, .notice { margin: 0; color: var(--muted); font-size: 13px; }
@@ -949,19 +964,19 @@ h1 {
   max-height: 186px;
   overflow: auto;
   border: 1px solid var(--edge);
-  border-radius: 6px;
-  background: light-dark(#fbf9f3, #373028);
+  border-radius: var(--reader-radius);
+  background: var(--surface-soft);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
   font-size: 13px;
   line-height: 1.65;
 }
-.page-text mark { background: light-dark(#f4d693, #624b29); color: inherit; }
+.page-text mark { background: light-dark(#cfddff, #344e89); color: inherit; }
 .citation {
   margin: 10px 0 0;
   padding: 5px 0 5px 9px;
-  border-left: 2px solid light-dark(#c49c50, #efbd73);
+  border-left: 2px solid var(--accent);
   color: var(--accent);
   max-height: 76px;
   overflow: auto;
@@ -975,17 +990,17 @@ h1 {
   margin-top: 10px;
   padding: 8px 10px;
   border: 1px solid var(--edge);
-  border-radius: 6px;
+  border-radius: var(--reader-radius);
   resize: vertical;
   background: var(--ui-surface);
   color: var(--ink);
   font-size: 13px;
 }
-.send { margin-top: 9px; color: var(--ui-surface); background: light-dark(#76501b, #efbd73); border-color: light-dark(#76501b, #efbd73); }
-.send:hover:enabled { background: light-dark(#5e3e13, #f3ce91); }
+.send { margin-top: 9px; }
+.send, .ask-page { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.send:hover:enabled, .ask-page:hover:enabled { background: light-dark(#2748b9, #bacaff); }
 .count { color: var(--muted); font-size: 12px; }
-.saved-card { margin-top: 11px; }
-.saved-card :deep(.question) { font-size: 14px; }
+.saved-card { margin-top: 11px; --branch: light-dark(#bacbf5, #536791); }
 .saved-card :deep(.answer), .saved-card :deep(.edit-box textarea) { font-size: 15px; }
 .saved-card :deep(.edit-box textarea) {
   field-sizing: content;
@@ -993,39 +1008,20 @@ h1 {
   max-height: max(12lh, 55dvh);
   overflow-y: auto;
 }
-.locate, .saved-card :deep(.link-btn), .saved-card :deep(.edit-actions .primary) {
-  padding: 5px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  line-height: 1.5;
-  font-weight: 500;
-}
-.saved-card :deep(.link-btn) {
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--edge);
-}
-.saved-card :deep(.edit-actions .link-btn) { color: var(--muted); background: var(--surface-soft); }
-.saved-card :deep(.link-btn.danger) {
-  color: light-dark(#a13027, #ffaaa2);
-  background: light-dark(#fff3f1, #412622);
-  border-color: light-dark(#edbcb6, #98554e);
-}
 .locate {
   display: block;
   margin: 0 0 6px auto;
+  padding: 5px 12px;
+  font-size: 13px;
+  border-radius: var(--reader-radius);
   color: var(--accent);
-  background: light-dark(#fcf2de, #373028);
-  border: 1px solid light-dark(#cbb68f, #b99258);
+  background: var(--surface-soft);
+  border: 1px solid var(--edge);
   text-decoration: none;
 }
-.locate:hover, .locate[aria-pressed="true"], .saved-card :deep(.link-btn:hover:enabled) {
-  border-color: currentColor;
-  box-shadow: inset 0 0 0 30px rgb(128 100 60 / 9%);
-}
+.locate:hover, .locate[aria-pressed="true"] { border-color: currentColor; }
 
-/* 子卡与其追问容器是兄弟节点，竖线要跨过展开的子树，止于最后一张子卡。 */
-.saved-card { --branch: light-dark(#cbb68f, #a68a60); }
+/* 子卡与其追问容器是兄弟节点，竖线要跨过展开的子树。 */
 .saved-card :deep(.annotation-children) {
   position: relative;
   padding-left: 18px;
