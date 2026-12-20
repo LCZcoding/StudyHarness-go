@@ -18,7 +18,7 @@ var errPDF = errors.New("PDF 解析失败，请确认文件未加密且格式正
 func extractDocument(ctx context.Context, filename string, data []byte) (string, error) {
 	var text string
 	switch strings.ToLower(filepath.Ext(filename)) {
-	case ".md", ".txt":
+	case ".md", ".markdown", ".txt":
 		text = strings.TrimPrefix(string(data), "\ufeff")
 		if !utf8.ValidString(text) {
 			text = string([]rune(text))
@@ -33,7 +33,7 @@ func extractDocument(ctx context.Context, filename string, data []byte) (string,
 			return "", errors.New("这个文件没有可提取的文字（PDF 可能是扫描件），请换成文字版或转成 .md")
 		}
 	default:
-		return "", errors.New("只支持 .md / .txt / .pdf")
+		return "", errors.New("只支持 .md / .markdown / .txt / .pdf")
 	}
 	if strings.TrimSpace(text) == "" {
 		return "", errors.New("这个文件没有可提取的文字（PDF 可能是扫描件），请换成文字版或转成 .md")
