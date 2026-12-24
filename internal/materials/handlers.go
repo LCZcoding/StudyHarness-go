@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/LCZcoding/StudyHarness-go/internal/platform"
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,7 @@ type createResponse struct {
 type documentView struct {
 	DocumentID   string        `json:"documentId,omitempty"`
 	FolderID     string        `json:"folderId"`
+	CreatedAt    time.Time     `json:"createdAt"`
 	DocTitle     string        `json:"docTitle"`
 	SectionCount int           `json:"sectionCount"`
 	PassedCount  int           `json:"passedCount"`
@@ -321,15 +323,15 @@ func (c controller) list(w http.ResponseWriter, r *http.Request) {
 		select ki.id::text, coalesce(ki.document_id::text, ''), coalesce(d.folder_id::text, ''), coalesce(ki.doc_title, ki.title) as doc_title,
 		       coalesce(ki.section_no, 1) as section_no, ki.title, ki.summary,
 		       length(ki.content), count(qz.question_id), count(l.question_id),
-		       coalesce(bool_and(l.verdict = 'PASS'), false)
+		       coalesce(bool_and(l.verdict = 'PASS'), false),
+		       max(ki.created_at) over (partition by ki.document_id, coalesce(ki.doc_title, ki.title)) as document_created_at
 		  from t_knowledge_item ki
 		  left join t_knowledge_document d on d.id = ki.document_id and d.user_id = ki.user_id
 		  left join quiz qz on qz.knowledge_item_id = ki.id
 		  left join latest l on l.question_id = qz.question_id
 		 where ki.user_id = $1
 		 group by ki.id, d.id
-		 order by max(ki.created_at) over (partition by ki.document_id, coalesce(ki.doc_title, ki.title)) desc,
-		          doc_title, ki.document_id, section_no`, userID)
+		 order by document_created_at desc, doc_title, ki.document_id, section_no`, userID)
 	if err != nil {
 		platform.InternalError(w, err)
 		return
@@ -339,14 +341,15 @@ func (c controller) list(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item sectionItem
 		var title, documentID, folderID string
+		var createdAt time.Time
 		var quizCount, answered int64
 		var passed bool
-		if err := rows.Scan(&item.KnowledgeItemID, &documentID, &folderID, &title, &item.SectionNo, &item.Title, &item.Summary, &item.Chars, &quizCount, &answered, &passed); err != nil {
+		if err := rows.Scan(&item.KnowledgeItemID, &documentID, &folderID, &title, &item.SectionNo, &item.Title, &item.Summary, &item.Chars, &quizCount, &answered, &passed, &createdAt); err != nil {
 			platform.InternalError(w, err)
 			return
 		}
 		if len(documents) == 0 || documents[len(documents)-1].DocumentID != documentID || documents[len(documents)-1].DocTitle != title {
-			documents = append(documents, documentView{DocumentID: documentID, DocTitle: title, FolderID: folderID})
+			documents = append(documents, documentView{DocumentID: documentID, DocTitle: title, FolderID: folderID, CreatedAt: createdAt})
 		}
 		document := &documents[len(documents)-1]
 		switch {

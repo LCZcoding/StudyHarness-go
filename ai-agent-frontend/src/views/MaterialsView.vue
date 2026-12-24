@@ -328,7 +328,10 @@ const alphabeticalFolders = computed(() => [...folders.value].sort((a, b) => a.n
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
 const materialKey = doc => doc.id ? 'study:' + doc.id : 'knowledge:' + (doc.documentId || doc.docTitle)
-const materials = computed(() => [...studyDocuments.value, ...docs.value])
+// 课件和章节来自两个独立的列表，合并后按上传时间排列，再应用手动拖拽顺序。
+const createdTime = doc => Date.parse(doc.createdAt) || 0
+const materials = computed(() => [...studyDocuments.value, ...docs.value]
+  .sort((a, b) => createdTime(a) - createdTime(b)))
 async function moveMaterial(doc, folderId) {
   if (doc.id) await moveStudyDocument(doc.id, folderId)
   else await moveKnowledgeDocument(doc.documentId, folderId)
@@ -618,7 +621,7 @@ async function importDocument(file, folderId, openReader) {
   if (doc.format === 'PDF' && userId) {
     await saveCachedDocument(userId, doc, file, () => currentUserId.value === userId).catch(() => {})
   }
-  studyDocuments.value.unshift(doc)
+  studyDocuments.value.push(doc)
   if (openReader) {
     importLabel.value = '导入成功，正在打开课件…'
     revealFolder(folderId)

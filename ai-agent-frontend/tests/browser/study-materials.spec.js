@@ -1040,6 +1040,47 @@ test('批量上传复用一张进度卡片，慢请求、失败和重试后不�
   await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
 })
 
+test('资料按上传先后展示，拖拽后混合导入追加到底部，刷新保持顺序', async ({ page }) => {
+  const state = await stubSite(page)
+  const slides = n => ({
+    ...pdf, id: 'slide-' + n, filename: '第' + n + '章.pptx', format: 'PPTX',
+    createdAt: `2026-12-20T01:00:0${n}Z`
+  })
+  // 两个列表接口均按创建时间倒序返回。
+  state.documents = [slides(2), slides(1)]
+  const chapters = []
+  await page.route('/api/study-documents', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const doc = slides(state.documents.length === 2 ? 3 : 5)
+    state.documents.unshift(doc)
+    return route.fulfill({ json: doc })
+  })
+  await page.route('/api/knowledge-items', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: chapters })
+    const doc = {
+      documentId: sectionID, docTitle: route.request().postDataJSON().title,
+      createdAt: '2026-12-20T09:00:04+08:00', sectionCount: 1, passedCount: 0,
+      sections: [{ knowledgeItemId: sectionID, title: '正文', sectionNo: 1, chars: 20 }]
+    }
+    chapters.unshift(doc)
+    return route.fulfill({ json: doc })
+  })
+  await page.goto('/materials')
+  const titles = page.locator('.imported-row .section-title, .doc-title')
+  await expect(titles).toHaveText(['第1章.pptx', '第2章.pptx'])
+  const rows = page.locator('.imported-row')
+  await rows.last().dragTo(rows.first(), { targetPosition: { x: 20, y: 5 } })
+  await expect(titles).toHaveText(['第2章.pptx', '第1章.pptx'])
+  await page.locator('input[type=file]').setInputFiles(['第3章.pptx', '附录.md', '第5章.pptx'].map(name => ({
+    name, mimeType: 'application/octet-stream', buffer: Buffer.from('课堂讲义')
+  })))
+  await expect(page.getByText('导入完成，成功 3 份，失败 0 份')).toBeVisible()
+  const expected = ['第2章.pptx', '第1章.pptx', '第3章.pptx', '附录', '第5章.pptx']
+  await expect(titles).toHaveText(expected)
+  await page.reload()
+  await expect(titles).toHaveText(expected)
+})
+
 test('批量混合导入保留目标文件夹，部分失败后继续并汇总', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'ml', name: '机器学习' }]

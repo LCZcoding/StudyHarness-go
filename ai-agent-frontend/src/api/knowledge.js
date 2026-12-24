@@ -33,7 +33,7 @@ export const uploadItem = (file, title, folderId) => {
  * 我的资料：按文档分组，前端不再按 docTitle 二次分组
  * GET /api/knowledge-items
  * 成功：200 [{
- *   documentId, docTitle, folderId, sectionCount, passedCount,
+ *   documentId, docTitle, folderId, createdAt, sectionCount, passedCount,
  *   sections: [{ knowledgeItemId, sectionNo, title, chars, summary, status }]
  * }]
  *   status ∈ NOT_STARTED | IN_PROGRESS | PASSED（服务端按 SELF_TEST 题目推导）
