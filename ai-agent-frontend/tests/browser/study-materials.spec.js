@@ -764,7 +764,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
 
   await page.goto('/materials')
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到未分类' }).click()
+  await page.getByRole('button', { name: '导入文件到未分类' }).click()
   await (await picker).setFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
   })
@@ -982,6 +982,24 @@ test('系统深色偏好、手动切换与反馈入口', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', 'mailto:3602875868@qq.com')
 })
 
+test('文件夹操作按重命名、生成、导入排列，窄屏导入独占一行', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'ml', name: '机器学习' }]
+  state.documents = [{ ...pdf, folderId: 'ml' }]
+  await page.goto('/materials')
+  const actions = page.locator('[data-folder="ml"] .folder-actions')
+  await expect(actions.locator('button')).toHaveText(['重命名', /根据文件生成.*消耗token/, '导入文件'])
+  const generate = actions.locator('.make')
+  const upload = actions.getByRole('button', { name: '导入文件到机器学习' })
+  const box = await generate.boundingBox()
+  expect((await upload.boundingBox()).x).toBeGreaterThan(box.x + box.width)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const narrow = await generate.boundingBox()
+  const button = await upload.boundingBox()
+  expect(button.y).toBeGreaterThan(narrow.y + narrow.height)
+  expect(button.x + button.width).toBeLessThanOrEqual(375)
+})
+
 test('批量混合导入保留目标文件夹，部分失败后继续并汇总', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'ml', name: '机器学习' }]
@@ -995,7 +1013,7 @@ test('批量混合导入保留目标文件夹，部分失败后继续并汇总',
   })
   await page.goto('/materials')
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到机器学习' }).click()
+  await page.getByRole('button', { name: '导入文件到机器学习' }).click()
   await (await picker).setFiles([
     { name: filename, mimeType: 'application/pdf', buffer: samplePDF() },
     { name: '案例.PPTX', mimeType: 'application/octet-stream', buffer: Buffer.from('bad') },
@@ -1024,7 +1042,7 @@ test('从文件夹直接导入，取消后可换文件夹并进入阅读器', as
   await page.goto('/materials?folder=math')
   async function choose(folder) {
     const picker = page.waitForEvent('filechooser')
-    await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到' + folder }).click()
+    await page.getByRole('button', { name: '导入文件到' + folder }).click()
     return picker
   }
   await (await choose('数学')).setFiles([])
@@ -1457,7 +1475,7 @@ test('Markdown 端到端：导入后阅读正文', async ({ page }) => {
   await stubSite(page)
   await page.goto('/materials')
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到未分类' }).click()
+  await page.getByRole('button', { name: '导入文件到未分类' }).click()
   await (await picker).setFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(comparison)
   })
