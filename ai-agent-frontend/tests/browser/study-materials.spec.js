@@ -1000,6 +1000,46 @@ test('文件夹操作按重命名、生成、导入排列，窄屏导入独占�
   expect(button.x + button.width).toBeLessThanOrEqual(375)
 })
 
+test('批量上传复用一张进度卡片，慢请求、失败和重试后不残留遮罩', async ({ page }) => {
+  const state = await stubSite(page)
+  state.documents = []
+  const pending = []
+  await page.route('/api/study-documents', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    pending.push(route)
+  })
+  await page.clock.install()
+  await page.goto('/materials')
+  const input = page.locator('input[type=file]')
+  const files = ['第一章.pptx', '第二章.pptx'].map(name => ({
+    name, mimeType: 'application/octet-stream', buffer: Buffer.from('slides')
+  }))
+  await expect(page.locator('.import-file')).toBeEnabled()
+  await input.setInputFiles(files)
+  const card = page.locator('.import-card')
+  await expect(card).toContainText('（1/2）正在上传并解析课件…第一章.pptx')
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(1)
+  const first = await card.elementHandle()
+  await page.clock.fastForward(8100)
+  await expect(card).toContainText('文件仍在处理中')
+  await expect.poll(() => pending.length).toBe(1)
+  await pending.shift().fulfill({ json: { ...pdf, format: 'PPTX', filename: files[0].name } })
+  await expect(card).toContainText('（2/2）正在上传并解析课件…第二章.pptx')
+  expect(await first.evaluate(el => el.isConnected)).toBe(true)
+  await expect(card).not.toContainText('文件仍在处理中')
+  await expect(page.locator('.busy-card')).toHaveCount(0)
+  await expect.poll(() => pending.length).toBe(1)
+  await pending.shift().fulfill({ status: 400, json: { message: '解析失败' } })
+  await expect(page.getByRole('alert')).toContainText('第二章.pptx：解析失败')
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
+  await input.setInputFiles(files[1])
+  await expect(card).toHaveCount(1)
+  await expect.poll(() => pending.length).toBe(1)
+  await pending.shift().fulfill({ status: 400, json: { message: '格式错误' } })
+  await expect(page.getByRole('alert')).toContainText('格式错误')
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
+})
+
 test('批量混合导入保留目标文件夹，部分失败后继续并汇总', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'ml', name: '机器学习' }]
@@ -1021,6 +1061,7 @@ test('批量混合导入保留目标文件夹，部分失败后继续并汇总',
     { name: '公式复习.MD', mimeType: 'text/markdown', buffer: Buffer.from(markdown) }
   ])
   await expect(page.getByText('导入完成，成功 2 份，失败 2 份')).toBeVisible()
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
   await expect(page.getByRole('alert')).toContainText('案例.PPTX：课件解析失败')
   await expect(page.getByRole('alert')).toContainText('错误.csv：请选择')
   expect(uploads).toHaveLength(2)
