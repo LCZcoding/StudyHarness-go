@@ -1,6 +1,13 @@
 <template>
-  <div v-if="importing" class="import-overlay" role="status"><div><i class="study-spinner"></i>{{ importLabel }}<small>{{ importFile }}</small><small v-if="slow">文件仍在处理中，请保持页面打开。</small></div></div>
-  <div class="page">
+  <div v-if="importing" class="import-overlay" role="status" aria-atomic="true">
+    <div class="import-card">
+      <i class="study-spinner" aria-hidden="true"></i>
+      <span>{{ importLabel }}</span>
+      <small>{{ importFile }}</small>
+      <small v-if="slow">文件仍在处理中，请保持页面打开。</small>
+    </div>
+  </div>
+  <div class="page" :inert="importing">
     <header class="library-header">
       <BackLink :to="'folder' in $route.query ? '/materials' : '/guide'" />
       <h1>学习资料</h1>
@@ -243,11 +250,8 @@
       </div>
     </div>
 
-    <!--
-      上传/粘贴都没有真实进度：后端是「全部章节写完摘要」才返回一个响应，
-      中途不推送进度。这里只给已等待秒数，不给假进度条。
-    -->
-    <div v-if="busy" class="mask center">
+    <!-- 粘贴保存没有逐章进度，只显示已等待的秒数。 -->
+    <div v-if="saving" class="mask center">
       <div class="busy-card">
         <div class="spinner"></div>
         <p>正在切分并逐章生成摘要…</p>
@@ -324,7 +328,10 @@ const alphabeticalFolders = computed(() => [...folders.value].sort((a, b) => a.n
 const folderQuery = (folderId) => folderId ? { folder: folderId } : {}
 
 const materialKey = doc => doc.id ? 'study:' + doc.id : 'knowledge:' + (doc.documentId || doc.docTitle)
-const materials = computed(() => [...studyDocuments.value, ...docs.value])
+// 课件和章节来自两个独立的列表，合并后按上传时间排列，再应用手动拖拽顺序。
+const createdTime = doc => Date.parse(doc.createdAt) || 0
+const materials = computed(() => [...studyDocuments.value, ...docs.value]
+  .sort((a, b) => createdTime(a) - createdTime(b)))
 async function moveMaterial(doc, folderId) {
   if (doc.id) await moveStudyDocument(doc.id, folderId)
   else await moveKnowledgeDocument(doc.documentId, folderId)
@@ -614,7 +621,7 @@ async function importDocument(file, folderId, openReader) {
   if (doc.format === 'PDF' && userId) {
     await saveCachedDocument(userId, doc, file, () => currentUserId.value === userId).catch(() => {})
   }
-  studyDocuments.value.unshift(doc)
+  studyDocuments.value.push(doc)
   if (openReader) {
     importLabel.value = '导入成功，正在打开课件…'
     revealFolder(folderId)
@@ -657,8 +664,6 @@ const practiceBlocks = computed(() => {
   return result
 })
 
-// 上传与粘贴共用一套「忙碌」态：两者都在等同一个慢接口
-const busy = computed(() => importing.value || saving.value)
 const elapsed = ref(0)
 let elapsedTimer = null
 
@@ -820,9 +825,29 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 
 <style scoped src="../utils/folderRows.css"></style>
 <style scoped>
-.import-overlay {position:fixed;inset:0;background:#1115;z-index:1000;display:grid;place-items:center}
-.import-overlay div {background:var(--ui-surface);padding:32px;border-radius:18px;display:grid;justify-items:center;gap:12px;max-width:min(90vw,430px);overflow-wrap:anywhere}
-.import-overlay small {color:var(--ui-ink-soft)}
+.import-overlay {
+  position: fixed;
+  inset: 0;
+  background: #1115;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+}
+.import-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(90vw, 430px);
+  max-height: 90vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+  padding: 32px 24px;
+  border-radius: 18px;
+  background: var(--ui-surface);
+  box-shadow: 0 20px 48px rgb(var(--ui-edge) / 0.14);
+}
+.import-card small { color: var(--ui-ink-soft); }
 /* 设计令牌：浅色底 + 黑主按钮 + DeepSeek 蓝强调（对齐 ChatGPT / DeepSeek 网页版） */
 .page {
   --bg: var(--ui-bg);

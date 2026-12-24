@@ -126,6 +126,7 @@ func TestMaterialsEndpointsPostgres(t *testing.T) {
 	listed := call(http.MethodGet, "", "", nil, ownerSession, http.StatusOK)
 	var documents []documentView
 	if err := json.Unmarshal(listed.Body.Bytes(), &documents); err != nil || len(documents) != 2 || documents[0].DocTitle != "练习" ||
+		documents[1].CreatedAt.IsZero() || !documents[0].CreatedAt.After(documents[1].CreatedAt) ||
 		len(documents[1].Sections) != 1 || documents[1].Sections[0].Status != "NOT_STARTED" || documents[1].Sections[0].KnowledgeItemID != id {
 		t.Fatalf("wrong document list: %s (%v)", listed.Body.String(), err)
 	}

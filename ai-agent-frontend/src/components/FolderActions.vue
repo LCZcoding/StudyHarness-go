@@ -61,10 +61,6 @@ onUnmounted(hideTip)
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>
       重命名
     </button>
-    <button type="button" class="import-file" :disabled="!canImport"
-      :aria-label="'导入 PDF / PPT / Markdown / TXT 到' + group.name"
-      :title="'可多选，支持 .pdf、.ppt、.pptx，最多 ' + maxMb + ' MB / 200 页；.md、.markdown、.txt 最多 5 MB'"
-      @click.stop.prevent="$emit('import')">导入 PDF / PPT / Markdown / TXT</button>
     <span v-if="guides?.latest" class="read-set">
       <RouterLink v-for="f in formats" :key="f.view" :class="['read', f.view]" draggable="false" v-bind="tipAttrs(f)"
         :to="{ name: 'study-guide', params: { guideId: guides.latest.id }, query: { view: f.view } }"
@@ -81,6 +77,13 @@ onUnmounted(hideTip)
         <span>根据文件生成知识点和思维导图<wbr>（该功能会大量消耗token）</span>
       </button>
     </span>
+    <button type="button" class="import-file" :disabled="!canImport"
+      :aria-label="'导入文件到' + group.name"
+      :title="'可多选，支持 .pdf、.ppt、.pptx，最多 ' + maxMb + ' MB / 200 页；.md、.markdown、.txt 最多 5 MB'"
+      @click.stop.prevent="$emit('import')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+      导入文件
+    </button>
   </span>
   <Teleport to="body">
     <div v-if="tip" :id="tipId" role="tooltip" class="guide-tip" :style="tip.style">
@@ -126,11 +129,10 @@ onUnmounted(hideTip)
   flex-wrap: wrap;
   gap: 7px;
 }
-.folder-actions { flex: 1 0 auto; max-width: 100%; min-width: 0; }
-.create-set, .read-set { margin-left: auto; }
+.folder-actions { flex: 1 0 auto; max-width: 100%; min-width: 0; justify-content: flex-end; }
 .notes { --tone: #146960; }
 .map { --tone: #6043a6; }
-.rename, .import-file { --tone: var(--ink-soft); }
+.rename { --tone: var(--ink-soft); margin-right: auto; }
 button, .read {
   display: inline-flex;
   align-items: center;
@@ -150,15 +152,23 @@ button, .read {
   cursor: pointer;
 }
 .make {
-  white-space: normal; padding-block: 6px;  background: color-mix(in srgb, var(--tone) 8%, white);
-  border-color: color-mix(in srgb, var(--tone) 28%, white);
+  white-space: normal;
+  padding-block: 6px;
+  color: var(--ink-soft);
+}
+.import-file {
+  background: light-dark(color-mix(in srgb, var(--ui-accent) 90%, black), #415bd1);
+  border-color: transparent;
+  color: white;
+  font-weight: 600;
 }
 .read { background: var(--tone); border-color: transparent; color: white; border-radius: 24px; }
 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 button:enabled:hover, .read:hover { filter: brightness(.91); }
 button:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 800px) {
-  .create-set, .read-set { margin-left: 0; }
+  .folder-actions { justify-content: flex-start; }
+  .rename { margin-right: 0; }
   button, .read { min-height: 36px; padding-inline: 8px; }
 }
 @media (max-width: 700px) {
@@ -166,6 +176,7 @@ button:disabled { opacity: .55; cursor: wait; }
   .rename { grid-column: 2; grid-row: 1; }
   .import-file { grid-column: 1 / -1; }
   .create-set { grid-column: 1 / -1; }
+  .make { width: 100%; }
   .read-set { grid-column: 1 / -1; display: grid; grid-template-columns: 1.1fr 1fr; }
   button, .read { font-size: 12px; padding-inline: 3px; gap: 3px; }
   svg { width: 13px; height: 13px; }

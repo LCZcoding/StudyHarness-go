@@ -15,8 +15,9 @@ function useOrder(name, items, keyOf, report) {
   const ordered = computed(() => {
     if (!order.value.length) return items.value
     const rank = new Map(order.value.map((key, index) => [key, index]))
-    // Newly imported items stay at the top in server order.
-    return [...items.value].sort((a, b) => (rank.get(keyOf(a)) ?? -1) - (rank.get(keyOf(b)) ?? -1))
+    // 新资料追加到手动排序之后，笔记和文件夹沿用原来的置顶规则。
+    const unranked = name === 'materials' ? order.value.length : -1
+    return [...items.value].sort((a, b) => (rank.get(keyOf(a)) ?? unranked) - (rank.get(keyOf(b)) ?? unranked))
   })
 
   function insert(item, target, after) {

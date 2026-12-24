@@ -764,7 +764,7 @@ test('上传 Markdown 后渲染公式，设置页显示 Key 教程、免责声�
 
   await page.goto('/materials')
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到未分类' }).click()
+  await page.getByRole('button', { name: '导入文件到未分类' }).click()
   await (await picker).setFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown)
   })
@@ -982,6 +982,105 @@ test('系统深色偏好、手动切换与反馈入口', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', 'mailto:3602875868@qq.com')
 })
 
+test('文件夹操作按重命名、生成、导入排列，窄屏导入独占一行', async ({ page }) => {
+  const state = await stubSite(page)
+  state.folders = [{ id: 'ml', name: '机器学习' }]
+  state.documents = [{ ...pdf, folderId: 'ml' }]
+  await page.goto('/materials')
+  const actions = page.locator('[data-folder="ml"] .folder-actions')
+  await expect(actions.locator('button')).toHaveText(['重命名', /根据文件生成.*消耗token/, '导入文件'])
+  const generate = actions.locator('.make')
+  const upload = actions.getByRole('button', { name: '导入文件到机器学习' })
+  const box = await generate.boundingBox()
+  expect((await upload.boundingBox()).x).toBeGreaterThan(box.x + box.width)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const narrow = await generate.boundingBox()
+  const button = await upload.boundingBox()
+  expect(button.y).toBeGreaterThan(narrow.y + narrow.height)
+  expect(button.x + button.width).toBeLessThanOrEqual(375)
+})
+
+test('批量上传复用一张进度卡片，慢请求、失败和重试后不残留遮罩', async ({ page }) => {
+  const state = await stubSite(page)
+  state.documents = []
+  const pending = []
+  await page.route('/api/study-documents', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    pending.push(route)
+  })
+  await page.clock.install()
+  await page.goto('/materials')
+  const input = page.locator('input[type=file]')
+  const files = ['第一章.pptx', '第二章.pptx'].map(name => ({
+    name, mimeType: 'application/octet-stream', buffer: Buffer.from('slides')
+  }))
+  await expect(page.locator('.import-file')).toBeEnabled()
+  await input.setInputFiles(files)
+  const card = page.locator('.import-card')
+  await expect(card).toContainText('（1/2）正在上传并解析课件…第一章.pptx')
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(1)
+  const first = await card.elementHandle()
+  await page.clock.fastForward(8100)
+  await expect(card).toContainText('文件仍在处理中')
+  await expect.poll(() => pending.length).toBe(1)
+  await pending.shift().fulfill({ json: { ...pdf, format: 'PPTX', filename: files[0].name } })
+  await expect(card).toContainText('（2/2）正在上传并解析课件…第二章.pptx')
+  expect(await first.evaluate(el => el.isConnected)).toBe(true)
+  await expect(card).not.toContainText('文件仍在处理中')
+  await expect(page.locator('.busy-card')).toHaveCount(0)
+  await expect.poll(() => pending.length).toBe(1)
+  await pending.shift().fulfill({ status: 400, json: { message: '解析失败' } })
+  await expect(page.getByRole('alert')).toContainText('第二章.pptx：解析失败')
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
+  await input.setInputFiles(files[1])
+  await expect(card).toHaveCount(1)
+  await expect.poll(() => pending.length).toBe(1)
+  await pending.shift().fulfill({ status: 400, json: { message: '格式错误' } })
+  await expect(page.getByRole('alert')).toContainText('格式错误')
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
+})
+
+test('资料按上传先后展示，拖拽后混合导入追加到底部，刷新保持顺序', async ({ page }) => {
+  const state = await stubSite(page)
+  const slides = n => ({
+    ...pdf, id: 'slide-' + n, filename: '第' + n + '章.pptx', format: 'PPTX',
+    createdAt: `2026-12-20T01:00:0${n}Z`
+  })
+  // 两个列表接口均按创建时间倒序返回。
+  state.documents = [slides(2), slides(1)]
+  const chapters = []
+  await page.route('/api/study-documents', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const doc = slides(state.documents.length === 2 ? 3 : 5)
+    state.documents.unshift(doc)
+    return route.fulfill({ json: doc })
+  })
+  await page.route('/api/knowledge-items', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: chapters })
+    const doc = {
+      documentId: sectionID, docTitle: route.request().postDataJSON().title,
+      createdAt: '2026-12-20T09:00:04+08:00', sectionCount: 1, passedCount: 0,
+      sections: [{ knowledgeItemId: sectionID, title: '正文', sectionNo: 1, chars: 20 }]
+    }
+    chapters.unshift(doc)
+    return route.fulfill({ json: doc })
+  })
+  await page.goto('/materials')
+  const titles = page.locator('.imported-row .section-title, .doc-title')
+  await expect(titles).toHaveText(['第1章.pptx', '第2章.pptx'])
+  const rows = page.locator('.imported-row')
+  await rows.last().dragTo(rows.first(), { targetPosition: { x: 20, y: 5 } })
+  await expect(titles).toHaveText(['第2章.pptx', '第1章.pptx'])
+  await page.locator('input[type=file]').setInputFiles(['第3章.pptx', '附录.md', '第5章.pptx'].map(name => ({
+    name, mimeType: 'application/octet-stream', buffer: Buffer.from('课堂讲义')
+  })))
+  await expect(page.getByText('导入完成，成功 3 份，失败 0 份')).toBeVisible()
+  const expected = ['第2章.pptx', '第1章.pptx', '第3章.pptx', '附录', '第5章.pptx']
+  await expect(titles).toHaveText(expected)
+  await page.reload()
+  await expect(titles).toHaveText(expected)
+})
+
 test('批量混合导入保留目标文件夹，部分失败后继续并汇总', async ({ page }) => {
   const state = await stubSite(page)
   state.folders = [{ id: 'ml', name: '机器学习' }]
@@ -995,7 +1094,7 @@ test('批量混合导入保留目标文件夹，部分失败后继续并汇总',
   })
   await page.goto('/materials')
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到机器学习' }).click()
+  await page.getByRole('button', { name: '导入文件到机器学习' }).click()
   await (await picker).setFiles([
     { name: filename, mimeType: 'application/pdf', buffer: samplePDF() },
     { name: '案例.PPTX', mimeType: 'application/octet-stream', buffer: Buffer.from('bad') },
@@ -1003,6 +1102,7 @@ test('批量混合导入保留目标文件夹，部分失败后继续并汇总',
     { name: '公式复习.MD', mimeType: 'text/markdown', buffer: Buffer.from(markdown) }
   ])
   await expect(page.getByText('导入完成，成功 2 份，失败 2 份')).toBeVisible()
+  await expect(page.locator('.import-overlay, .mask')).toHaveCount(0)
   await expect(page.getByRole('alert')).toContainText('案例.PPTX：课件解析失败')
   await expect(page.getByRole('alert')).toContainText('错误.csv：请选择')
   expect(uploads).toHaveLength(2)
@@ -1024,7 +1124,7 @@ test('从文件夹直接导入，取消后可换文件夹并进入阅读器', as
   await page.goto('/materials?folder=math')
   async function choose(folder) {
     const picker = page.waitForEvent('filechooser')
-    await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到' + folder }).click()
+    await page.getByRole('button', { name: '导入文件到' + folder }).click()
     return picker
   }
   await (await choose('数学')).setFiles([])
@@ -1457,7 +1557,7 @@ test('Markdown 端到端：导入后阅读正文', async ({ page }) => {
   await stubSite(page)
   await page.goto('/materials')
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '导入 PDF / PPT / Markdown / TXT 到未分类' }).click()
+  await page.getByRole('button', { name: '导入文件到未分类' }).click()
   await (await picker).setFiles({
     name: '公式复习.md', mimeType: 'text/markdown', buffer: Buffer.from(comparison)
   })
