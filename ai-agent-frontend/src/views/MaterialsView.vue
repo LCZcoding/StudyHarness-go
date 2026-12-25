@@ -10,10 +10,16 @@
   <div class="page" :inert="importing">
     <header class="library-header">
       <BackLink :to="'folder' in $route.query ? '/materials' : '/guide'" />
-      <h1>学习资料</h1>
-      <p>按课程或主题整理讲义、PDF 和 PPT。</p>
+      <div class="library-intro">
+        <h1>学习资料</h1>
+        <p>按课程或主题整理讲义、PDF 和 PPT。</p>
+      </div>
       <div class="top-actions">
-        <button type="button" class="btn primary" :disabled="!canAddMaterial" @click="openPaste">粘贴文本</button>
+        <button type="button" class="btn paste" :disabled="!canAddMaterial" @click="openPaste">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+            <rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="M8 5H5v16h14V5h-3M8 12h8M8 16h6"/>
+          </svg>粘贴文本
+        </button>
       </div>
     </header>
 
@@ -54,7 +60,7 @@
             <template v-for="doc in group.open ? group.items : []" :key="materialKey(doc)">
               <div v-if="doc.id" class="section imported-row"
                 v-bind="rowAttrs(doc, group.folder?.id ?? null)">
-                  <span class="format">{{ doc.format }}</span>
+                  <span class="format" :class="{ pdf: doc.format === 'PDF' }">{{ doc.format }}</span>
                   <div class="section-body">
                     <h3 class="section-title">
                       <RouterLink draggable="false" :to="{ name: 'study-document', params: { documentId: doc.id }, query: folderQuery(doc.folderId) }">{{ doc.filename }}</RouterLink>
@@ -875,7 +881,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
 .inner {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 28px 32px 72px;
+  padding: 0 32px 72px;
 }
 .library-header, .top-actions {
   display: flex;
@@ -883,34 +889,41 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   flex-wrap: wrap;
   gap: 10px;
 }
-.library-header { padding: 18px 24px 18px 14px; min-height: 82px; border-bottom: 1px solid var(--line); }
-.library-header h1 { margin: 0; font-size: 22px; }
-.library-header p { margin: 0; color: var(--ink-soft); font-size: 13px; }
+.library-header {
+  width: min(100%, 1040px); margin: 0 auto;
+  padding: 26px 32px; gap: 14px;
+}
+.library-header h1 { margin: 0; font-size: 26px; font-weight: 650; }
+.library-header p { margin: 5px 0 0; color: var(--ink-soft); font-size: 14px; }
+.library-header :deep(.back-link) { margin-left: -10px; }
+.library-header .paste { color: var(--accent); background: var(--ui-tint); border-color: transparent; }
+.library-header .paste:hover { background: var(--ui-selected); }
 .top-actions { margin-left: auto; }
 @media (max-width: 960px) {
   .library-header p { display: none; }
 }
 @media (max-width: 680px) {
-  .library-header { padding: 8px; gap: 4px; }
+  .library-header { padding: 16px; gap: 4px; }
   .library-header h1 { font-size: 18px; }
-  .top-actions { margin-left: 0; gap: 4px; }
+  .top-actions { gap: 4px; }
   .top-actions .btn { padding: 7px; font-size: 12px; }
 }
 .imported-row .format {
   flex: none;
-  min-width: 48px;
-  padding: 6px;
-  border: 1px solid light-dark(#e4ded0, #404550);
-  border-radius: 6px;
-  background: light-dark(#f7f3ea, #373028);
-  color: light-dark(#715323, #efbd73);
+  min-width: 44px;
+  padding: 10px 4px;
+  border-radius: 9px;
+  background: light-dark(#fff1e6, #382921);
+  color: light-dark(#ae500d, #ffb580);
   font-size: 11px;
   font-weight: 700;
   text-align: center;
 }
-.imported-row .section-title {
-  overflow-wrap: anywhere;
-}
+.imported-row .format.pdf { color: light-dark(#b52b36, #ffacb1); background: light-dark(#fff0f1, #412931); }
+.imported-row .section-title { overflow-wrap: anywhere; font-size: 15px; }
+.imported-row .section-meta { margin-top: 4px; font-size: 12px; }
+.section-actions .btn.primary { color: var(--accent); background: var(--ui-tint); border-color: transparent; }
+.section-actions .btn.primary:hover { color: #fff; background: var(--ui-primary); }
 .imported-row .btn {
   flex-shrink: 0;
 }
@@ -921,7 +934,7 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   justify-content: center;
   gap: 6px;
   padding: 9px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   font-size: 13px;
   line-height: 1;
   border: 1px solid rgb(var(--ui-edge) / 0.14);
@@ -934,13 +947,13 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   background: var(--ui-hover);
 }
 .btn.primary {
-  background: var(--ui-ink);
-  border-color: var(--ui-ink);
-  color: var(--ui-surface);
+  background: var(--ui-primary);
+  border-color: transparent;
+  color: #fff;
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: var(--ui-ink-hover);
+  background: var(--ui-primary-hover);
 }
 .btn.ghost {
   border-color: rgb(var(--ui-edge) / 0.14);
@@ -987,11 +1000,14 @@ onBeforeUnmount(() => stopDocumentEvents?.())
   overflow-wrap: anywhere;
 }
 
-.directory { position: relative; padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.directory { position: relative; margin-bottom: 22px; }
+.directory > summary { font-size: 16px; padding: 12px 16px; border-radius: 12px; background: var(--ui-surface-soft); }
+.branch > summary { padding-bottom: 8px; }
+.branch > summary :deep(.folder-name svg) { color: var(--accent); fill: var(--ui-selected); }
 summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .directory > summary { line-height: 32px; }
 .folder-tools { display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 13px; }
-.folder-tools { position: absolute; right: 16px; top: 16px; }
+.folder-tools { position: absolute; right: 12px; top: 12px; }
 .no-files { margin: 14px 0 0 18px; }
 .versions { margin: 12px 0 4px 20px; color: var(--ink-soft); }
 .versions summary { font-weight: 500; font-size: 13px; }
@@ -1003,12 +1019,13 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .imported-row .section-title a:focus-visible::after { outline: 2px solid var(--accent); }
 .imported-row .section-actions > * { position: relative; z-index: 1; }
 .branch .doc { margin: 18px 0 0 18px; }
-.branch .imported-row { padding-block: 12px; align-items: center; }
-.branch .imported-row { margin-left: 18px; }
+.branch .imported-row { margin-left: 18px; padding: 14px 12px; align-items: center; gap: 16px; border: none; border-radius: 12px; }
+.branch .imported-row:hover { background: var(--ui-surface-soft); }
+.branch .imported-row + .imported-row { border-top: 1px solid var(--line-soft); }
 @media (max-width: 700px) { .branch .imported-row { margin-left: 0; } }
 .branch .doc-title, .no-files { color: var(--ink-soft); font-size: 13px; }
 @media (max-width: 620px) {
-  .folder-tools { position: static; margin-top: 8px; flex-wrap: wrap; }
+  .folder-tools { right: 8px; }
   .branch, .branch .doc { margin-left: 0; }
 }
 
@@ -1052,14 +1069,14 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
   flex: none;
   width: 200px;
   height: 3px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   background: rgb(var(--ui-edge) / 0.08);
   overflow: hidden;
 }
 .doc-progress i {
   display: block;
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   background: var(--ui-ink);
   transition: width 0.5s var(--ease);
 }
@@ -1358,7 +1375,7 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 
 @media (max-width: 820px) {
   .inner {
-    padding: 28px 18px 56px;
+    padding: 0 16px 56px;
   }
   .doc-head {
     flex-direction: column;
@@ -1387,9 +1404,8 @@ summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
   .imported-row {
     grid-template-columns: 48px minmax(0, 1fr);
   }
-  .imported-row .section-actions {
-    flex-wrap: wrap;
-  }
+  .branch .imported-row { padding: 10px 6px; gap: 6px 12px; }
+  .imported-row .section-actions { padding-top: 2px; flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .section,

@@ -74,7 +74,7 @@ onUnmounted(hideTip)
         :disabled="disabled" v-bind="tipAttrs(formats[0])"
         @click.stop.prevent="$emit('start', 'notes')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
-        <span>根据文件生成知识点和思维导图<wbr>（该功能会大量消耗token）</span>
+        <span>根据文件生成知识点和思维导图<wbr><span class="cost">（该功能会大量消耗token）</span></span>
       </button>
     </span>
     <button type="button" class="import-file" :disabled="!canImport"
@@ -140,7 +140,7 @@ button, .read {
   gap: 5px;
   padding: 0 13px;
   min-height: 32px;
-  border-radius: 7px;
+  border-radius: 9px;
   border: 1px solid var(--line);
   color: var(--tone);
   background: var(--surface);
@@ -156,8 +156,10 @@ button, .read {
   padding-block: 6px;
   color: var(--ink-soft);
 }
+.make .cost { font-size: 11.5px; color: var(--ink-dim); }
+.rename { border-color: transparent; padding-inline: 6px; }
 .import-file {
-  background: light-dark(color-mix(in srgb, var(--ui-accent) 90%, black), #415bd1);
+  background: var(--ui-primary);
   border-color: transparent;
   color: white;
   font-weight: 600;

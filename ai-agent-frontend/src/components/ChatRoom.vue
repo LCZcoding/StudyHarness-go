@@ -2,7 +2,7 @@
   <section :class="['chat-room', `theme-${theme}`]">
     <NoteDialog ref="noteDialog" @changed="item => item.noteSaved = true" />
     <!-- 顶部：会话信息 -->
-    <header class="chat-header">
+    <header v-if="theme !== 'guide'" class="chat-header">
       <div class="h-left">
         <div class="avatar"><BrandMark /></div>
         <div class="title-box">
@@ -30,7 +30,8 @@
         <p>{{ greetingSub }}</p>
         <div class="suggestions">
           <button v-for="s in suggestions" :key="s" type="button" @click="send(s)">
-            {{ s }}
+            <span>{{ s }}</span>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 15 5M5 5h10v10"/></svg>
           </button>
         </div>
       </div>
@@ -39,7 +40,11 @@
         <div v-for="(m, index) in messages" :data-message="m.id" :key="m.id" :class="['msg-row', m.role]">
           <div v-if="m.role === 'ai'" class="avatar sm"><BrandMark /></div>
           <div class="col">
-            <span class="name">{{ m.role === 'user' ? userName : aiName }} · {{ m.time }}</span>
+            <div v-if="m.role === 'ai'" class="name">
+              {{ aiName }}
+              <small v-if="streaming && index === messages.length - 1" role="status">{{ streamingText }}</small>
+              <time v-else>{{ m.time }}</time>
+            </div>
             <!-- 工具调用：只在 AI 消息、且本轮真的调过工具时出现 -->
             <div v-if="m.role === 'ai' && m.tools?.length" class="trace-block">
               <div class="trace-title">工具调用 · {{ m.tools.length }}</div>
@@ -63,8 +68,8 @@
               </div>
             </div>
 
-            <div :class="['bubble', m.role]">
-              <template v-if="m.role === 'ai' && m.content">
+            <div :class="['bubble', m.role]" :title="m.role === 'user' ? m.time : undefined">
+              <template v-if="m.role === 'ai' && m.content && renderedSegments">
                 <template v-for="(seg, idx) in renderedSegments(m)" :key="idx">
                   <StudyWidget v-if="seg.type === 'widget'" :key="seg.text" :widget="seg.widget" :loading="seg.pending && streaming && index === messages.length-1" />
                   <div v-else-if="seg.type === 'step'" class="step-seg">
@@ -74,19 +79,27 @@
                   <div v-else class="text-seg md markdown-body" v-html="seg.html"></div>
                 </template>
               </template>
+              <span v-else-if="m.role === 'ai' && m.content" class="plain-answer">{{ m.content }}</span>
               <template v-else-if="m.content">{{ m.content }}</template>
               <span v-else-if="streaming && m.role === 'ai'" class="caret"></span>
             </div>
 
             <div v-if="m.role === 'ai' && m.messageId && theme === 'guide'" class="answer-actions">
-              <button @click="copyAnswer(m)">{{ copied === m ? '已复制' : '复制' }}</button>
+              <button @click="copyAnswer(m)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H5a2 2 0 0 0-2 2v10h2"/></svg>
+                {{ copied === m ? '已复制' : '复制' }}
+              </button>
               <button v-if="messages[index - 1]?.role === 'user'" :disabled="streaming"
-                title="在当前会话中重新发送原问题，保留原回复" @click="send(messages[index - 1].content, m.type)">重新生成</button>
+                title="在当前会话中重新发送原问题，保留原回复" @click="send(messages[index - 1].content, m.type)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></svg>
+                重新生成
+              </button>
               <RouterLink v-if="m.noteSaved" :to="{ name: 'note-detail', params: { messageId: m.messageId } }">✓ 已保存</RouterLink>
               <button v-else @click="noteDialog.open('保存到笔记库', m)">
                 <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8"><path d="M5 3h14v18l-7-5-7 5z"/></svg>
                 保存到笔记库
               </button>
+              <slot v-if="index === messages.length - 1 && !streaming" name="answer-extra" />
             </div>
             <!-- RAG 召回片段：只在 AI 消息、且本轮开了资料检索时出现 -->
             <div v-if="m.role === 'ai' && m.sources?.length" class="sources-block">
@@ -111,7 +124,6 @@
             <!-- 流内错误：模型中断 / 本轮没存上 -->
             <p v-if="m.errorText" class="ai-error">{{ m.errorText }}</p>
           </div>
-          <div v-if="m.role === 'user'" class="avatar sm user-av">{{ userAvatar }}</div>
         </div>
       </template>
     </div>
@@ -123,16 +135,18 @@
           ref="inputEl"
           v-model="input"
           rows="1"
+          aria-label="输入问题"
           :placeholder="placeholder"
           :disabled="streaming"
           @keydown="onKeydown"
           @input="autoResize"
         ></textarea>
         <div class="actions">
-          <!-- 父组件往输入框右侧塞图标按钮（GuideChatView 放检索 / 工具 / 做成题） -->
+          <!-- 资料检索、联网和笔记开关 -->
           <slot name="composer-extra" />
           <button v-if="streaming" type="button" class="stop" @click="stop">■ 停止</button>
           <button
+            v-else
             type="button"
             class="send"
             :disabled="streaming || !input.trim()"
@@ -154,14 +168,12 @@
 
 <script setup>
 import StudyWidget from './StudyWidget.vue'
-import { answerBlocks } from '../utils/widgets.js'
 
 import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
 const searchRoute = inject(routeLocationKey, null)
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onServerPrefetch, ref, shallowRef, watch } from 'vue'
 import { streamChat } from '../api/chatStream.js'
-import { renderMarkdown } from '../utils/markdown.js'
 import NoteDialog from './NoteDialog.vue'
 import BrandMark from './BrandMark.vue'
 
@@ -253,6 +265,7 @@ async function send(picked, retryType) {
   // 先存一份：父组件收到 sent 会立刻把开关复位，而请求还要等懒创建会话才发出去
   const wantNote = retryType ? retryType === 'NOTE' : props.asNote
 
+  prepareRenderer()
   addMessage('user', text)
   if (!retryType) input.value = ''
   nextTick(autoResize)
@@ -382,7 +395,7 @@ function closeSource() {
 }
 
 function onKeydown(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     send()
   }
@@ -395,50 +408,25 @@ function autoResize() {
   el.style.height = `${Math.min(el.scrollHeight, 120)}px`
 }
 
-// 流式更新只重算正文变化的消息。会话切换后，旧消息和渲染结果可以一起回收。
-const segmentCache = new WeakMap()
-function renderedSegments(message) {
-  const { content } = message
-  const cached = segmentCache.get(message)
-  if (cached?.content === content) return cached.segments
-
-  const segments = answerBlocks(content).flatMap(b => b.type === 'text' ? parseAiContent(b.text) : [b])
-  for (const segment of segments) {
-    if (segment.type === 'text') segment.html = renderMarkdown(segment.text)
-  }
-  segmentCache.set(message, { content, segments })
-  return segments
+// 新对话不下载 Markdown 和公式解析库。读历史或发送时与网络请求并行加载。
+const renderedSegments = shallowRef(null)
+let rendererReady
+function prepareRenderer() {
+  if (rendererReady) return rendererReady
+  rendererReady = import('../utils/chatSegments.js')
+    .then(module => {
+      // 公式和表格可能改变历史消息的位置，排版完成后再次定位搜索命中项。
+      lastRevealed = null
+      renderedSegments.value = module.renderedSegments
+    })
+    .catch(() => {
+      // 离线或版本切换时保留纯文本，下一次提问重试加载。
+      rendererReady = null
+    })
+  return rendererReady
 }
-
-/**
- * 解析 AI 气泡内容：把 "Step N: ..." 拆成独立步骤段，
- * 其余文本（最终回答）作为普通段落，便于视觉上明显区分。
- * 纯文本回答（无 Step 标记）会被当作一个普通段落。
- */
-function parseAiContent(content) {
-  if (!content) return []
-  const lines = content.split('\n')
-  const segs = []
-  let cur = null
-  for (const line of lines) {
-    const m = line.match(/^Step\s+(\d+):\s?(.*)$/)
-    if (m) {
-      cur = { type: 'step', num: m[1], text: m[2] }
-      segs.push(cur)
-    } else {
-      if (cur && cur.type === 'step') {
-        cur.text += `\n${line}`
-      } else {
-        if (!cur || cur.type !== 'text') {
-          cur = { type: 'text', text: '' }
-          segs.push(cur)
-        }
-        cur.text += cur.text ? `\n${line}` : line
-      }
-    }
-  }
-  return segs
-}
+watch(() => props.chatId, id => { if (id) prepareRenderer() }, { immediate: true })
+onServerPrefetch(prepareRenderer)
 
 // 历史消息 → 界面消息：后端 role 是 USER/ASSISTANT，界面要 user/ai
 function formatHistoryTime(iso) {
@@ -482,13 +470,17 @@ function revealMessage() {
   if(!row || row===lastRevealed) return false
   lastRevealed=row
   row.scrollIntoView({block:'center'})
-  row.animate([{background:'var(--ui-selected)'},{background:'transparent'}],{duration:1800})
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) row.animate([{background:'var(--ui-selected)'},{background:'transparent'}],{duration:1800})
   return true
 }
 watch([()=>searchRoute?.query.message,listEl],revealMessage,{flush:'post'})
 // 内容变化时自动滚动到底部
 watch(
-  () => messages.value.map((m) => `${m.content}·${(m.tools || []).length}·${(m.sources || []).length}`).join(''),
+  () => {
+    // 只有最后一条消息在流式更新，避免为每个分片重复拼接整段历史。
+    const last = messages.value.at(-1)
+    return [messages.value, messages.value.length, last?.content, last?.tools.length, last?.sources.length, streaming.value, renderedSegments.value]
+  },
   async () => {
     await nextTick()
     const el = listEl.value
@@ -501,297 +493,138 @@ onBeforeUnmount(closeSource)
 </script>
 
 <style scoped>
-/* 设计令牌与资料页一致：深色底 + 青色强调，排版节奏参考苹果官网（发丝线分隔、层级靠字号） */
 .chat-room {
   height: 100%;
   display: flex;
   flex-direction: column;
-  /* 浅色聊天界面：白底、AI 回答平铺、用户消息浅灰气泡（参考 ChatGPT 网页版） */
-  --bg: var(--ui-surface);
-  --surface: var(--ui-surface);
   --text: var(--ui-ink);
   --muted: var(--ui-ink-dim);
-  --ink-soft: var(--ui-ink-soft);
-  --accent: var(--ui-accent);
-  --panel: var(--ui-surface);
-  --ai-bubble: transparent;
-  --user-bubble: var(--ui-surface-soft);
-  --border: rgb(var(--ui-edge) / 0.08);
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  background: var(--bg);
+  --border: var(--line);
+  --reading-width: 860px;
+  --gutter: clamp(24px, 4vw, 64px);
+  background: var(--ui-bg);
   color: var(--text);
 }
-
-/* ===== 问题引导解决助手：浅色中性 + DeepSeek 蓝强调 ===== */
-.theme-guide {
-  --text: var(--ui-ink);
-  --muted: var(--ui-ink-dim);
-  --accent: var(--ui-accent);
-  --panel: var(--ui-surface);
-  --ai-bubble: transparent;
-  --user-bubble: var(--ui-surface-soft);
-  --border: rgb(var(--ui-edge) / 0.08);
-  background: var(--ui-surface);
-}
-
-/* ===== 超级智能体：同一套浅色令牌（该主题当前没有路由使用） ===== */
-.theme-manus {
-  --text: var(--ui-ink);
-  --muted: var(--ui-ink-dim);
-  --accent: var(--ui-accent);
-  --panel: var(--ui-surface);
-  --ai-bubble: transparent;
-  --user-bubble: var(--ui-surface-soft);
-  --border: rgb(var(--ui-edge) / 0.08);
-  background: var(--ui-surface);
-}
-
-/* ===== 顶栏：56px、无渐变、只留一条极浅分割线 ===== */
-.chat-header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 10px 16px;
-  min-height: 56px;
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.h-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-
-.avatar {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
+.chat-header, .h-left, .status { display: flex; align-items: center; gap: 10px; }
+.chat-header { padding: 10px 16px; border-bottom: 1px solid var(--border); justify-content: space-between; }
+.title-box h1 { margin: 0; font-size: 16px; }
+.status, .room-id { color: var(--muted); font-size: 12px; margin: 0; }
+.avatar, .empty-avatar {
   display: grid;
   place-items: center;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: var(--ui-surface);
-  background: var(--ui-ink);
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 13px;
+  background: var(--ui-tint);
+  color: var(--accent);
 }
-.avatar.sm {
-  width: 26px;
-  height: 26px;
-  font-size: 9.5px;
-}
-.avatar.user-av {
-  background: var(--ui-selected);
-  color: var(--ink-soft);
-}
-
-/* 标题占剩余宽度并允许收缩，窄屏才不会把右侧按钮挤出边界 */
-.title-box {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.title-box h1 {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.theme-manus .title-box h1 {
-  letter-spacing: 0;
-}
-
-.status {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.dot.on {
-  background: light-dark(#10a37f, #6dd7b5);
-  box-shadow: 0 0 0 0 rgba(16, 163, 127, 0.4);
-  animation: pulse 1.2s infinite;
-}
-@keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(16, 163, 127, 0.35); }
-  70% { box-shadow: 0 0 0 6px rgba(16, 163, 127, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(16, 163, 127, 0); }
-}
-
-.h-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.room-id {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-}
-.rid-label {
-  font-size: 9px;
-  letter-spacing: 1.4px;
-  color: var(--muted);
-}
-.rid-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  color: var(--ink-soft);
-}
-
-/* ===== 消息区：768px 居中单列 ===== */
 .messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 28px 20px 8px;
-  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+  padding: clamp(20px, 4vh, 40px) var(--gutter) 0;
+  scrollbar-width: thin;
 }
-.messages::-webkit-scrollbar {
-  width: 8px;
-}
-.messages::-webkit-scrollbar-thumb {
-  background: rgb(var(--ui-edge) / 0.12);
-  border-radius: 4px;
-}
-
 .empty {
   min-height: 100%;
-  max-width: 768px;
+  max-width: 690px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 8px;
-  animation: rise 0.4s ease both;
+  padding-block: 12px 28px;
+  animation: rise .32s var(--ease);
 }
 @keyframes rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
 .empty-avatar {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: var(--ui-surface);
-  background: var(--ui-ink);
-  margin-bottom: 8px;
+  width: 66px;
+  height: 66px;
+  border-radius: 22px;
+  margin-bottom: 22px;
+  color: var(--ink);
+  background: var(--ui-tint);
 }
 .empty h2 {
   margin: 0;
-  font-size: 24px;
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  color: var(--text);
+  font-size: clamp(24px, 2.45vw, 34px);
+  letter-spacing: -.035em;
+  font-weight: 650;
+  text-wrap: balance;
 }
-.empty p {
-  margin: 0 0 12px;
-  color: var(--ink-soft);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
+.empty p { margin: 12px 0 34px; color: var(--ink-soft); font-size: 15px; line-height: 1.7; }
 .suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  max-width: 620px;
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 .suggestions button {
-  padding: 9px 14px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 16px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--ink-soft);
-  border-radius: var(--radius-pill);
-  border: 1px solid rgb(var(--ui-edge) / 0.16);
+  border-radius: 14px;
+  border: 1px solid var(--line);
   background: var(--ui-surface);
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background .16s, color .16s;
 }
-.suggestions button:hover {
-  background: var(--user-bubble);
-  border-color: rgb(var(--ui-edge) / 0.22);
-  color: var(--text);
-}
-
-/* 消息行 */
+.suggestions svg { color: var(--muted); flex: none; }
+.suggestions button:hover { background: var(--ui-tint); color: var(--accent); }
 .msg-row {
+  position: relative;
   display: flex;
-  gap: 12px;
-  max-width: 768px;
-  margin: 0 auto 24px;
-  animation: msgIn 0.24s ease both;
+  gap: 14px;
+  max-width: var(--reading-width);
+  margin: 0 auto 23px;
 }
-@keyframes msgIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.msg-row.user {
-  flex-direction: row-reverse;
-}
-.col {
-  display: flex;
-  flex-direction: column;
-  max-width: min(84%, 672px);
-  min-width: 0;
-}
-.msg-row.user .col {
-  align-items: flex-end;
-}
+.msg-row:last-child { animation: rise .22s var(--ease); }
+.msg-row.user { justify-content: flex-end; }
+.col { flex: 1; min-width: 0; }
+.msg-row.user .col { flex: initial; max-width: 82%; }
 .name {
-  margin: 0 2px 4px;
-  font-size: 11px;
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
 }
-
+.name time, .name small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.name time { opacity: 0; }
+.msg-row:hover time, .msg-row:focus-within time { opacity: 1; }
 .bubble {
-  font-size: 15.5px;
-  line-height: 1.78;
-  white-space: pre-wrap;
-  word-break: break-word;
+  font-size: 16.5px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  --md-gap: 12px;
+  --md-heading-offset: 3px;
 }
-/* AI 回答不套气泡，直接平铺成正文（ChatGPT 的做法） */
-.bubble.ai {
-  padding: 0;
-  background: transparent;
-  color: var(--text);
+.plain-answer { white-space: pre-wrap; }
+.bubble.ai :deep(blockquote) {
+  border: 0;
+  background: var(--ui-tint);
+  color: var(--ink);
+  padding: 14px 18px;
+  border-radius: 12px;
 }
-/* 用户消息：浅灰气泡、右侧、大圆角、不加粗 */
 .bubble.user {
-  padding: 10px 15px;
-  border-radius: 20px;
-  background: var(--user-bubble);
-  color: var(--text);
-  font-weight: 400;
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: var(--ui-selected);
+  white-space: pre-wrap;
 }
-
 /* AI 回答内的步骤段 / 最终文本段 */
 .step-seg {
   display: flex;
@@ -799,8 +632,8 @@ onBeforeUnmount(closeSource)
   padding: 8px 10px;
   margin-bottom: 10px;
   border-radius: 10px;
-  border-left: 2px solid rgb(var(--ui-edge) / 0.2);
-  background: light-dark(#f7f7f8, #262932);
+  border-left: 2px solid var(--accent);
+  background: var(--ui-tint);
 }
 .step-seg:last-child {
   margin-bottom: 0;
@@ -812,8 +645,8 @@ onBeforeUnmount(closeSource)
   font-size: 10.5px;
   font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--ui-surface);
-  background: var(--ui-ink);
+  background: var(--ui-primary);
+  color: white;
   border-radius: 5px;
   white-space: nowrap;
 }
@@ -821,7 +654,7 @@ onBeforeUnmount(closeSource)
   flex: 1;
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.7;
 }
 .text-seg {
@@ -856,150 +689,93 @@ onBeforeUnmount(closeSource)
 }
 
 /* ===== 输入区：768px 居中、28px 圆角、52px 高的白色胶囊（参考 ChatGPT） ===== */
+
 .composer {
   flex: none;
-  padding: 12px 20px 20px;
-  background: var(--bg);
+  padding: 10px var(--gutter) max(12px, env(safe-area-inset-bottom));
 }
 .composer-box {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  width: 100%;
-  max-width: 768px;
+  max-width: var(--reading-width);
   margin: 0 auto;
-  padding: 7px 8px 7px 18px;
-  border-radius: 26px;
   background: var(--ui-surface);
-  border: 1px solid rgb(var(--ui-edge) / 0.1);
-  box-shadow: 0 2px 8px rgb(var(--ui-edge) / 0.04);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  border: 1px solid rgb(var(--ui-edge) / .16);
+  border-radius: 21px;
+  box-shadow: 0 4px 20px #1936600c, 0 1px 4px #19366009;
+  padding: 14px 14px 10px;
+  transition: border-color .18s, box-shadow .18s;
 }
 .composer-box:focus-within {
-  border-color: rgb(var(--ui-edge) / 0.22);
-  box-shadow: 0 2px 12px rgb(var(--ui-edge) / 0.07);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px #397bff12, 0 6px 20px #1936600a;
 }
 .composer-box textarea {
-  flex: 1;
+  display: block;
+  width: 100%;
   resize: none;
-  border: none;
-  outline: none;
   background: transparent;
-  color: var(--text);
+  border: 0;
+  outline: none;
+  padding: 0 6px;
+  max-height: min(24dvh, 120px);
   font-size: 16px;
   line-height: 1.6;
-  padding: 12px 0;
-  max-height: 136px;
+  color: var(--text);
 }
-.composer-box textarea::placeholder {
-  color: light-dark(#9b9ba8, #b8bfcc);
-}
-.actions {
-  display: flex;
-  gap: 6px;
+.composer-box textarea::placeholder { color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 12px; }
+.send, .stop {
+  display: grid; place-items: center;
   flex: none;
-  align-items: center;
+  border-radius: 22px;
+  height: 36px;
+  margin-left: auto;
+  color: white;
+  background: var(--ui-primary);
 }
-.send,
-.stop {
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  font-size: 12.5px;
-  line-height: 1;
-  transition: background 0.16s ease, opacity 0.16s ease;
+.send { width: 36px; }
+.send:disabled { opacity: .72; cursor: default; }
+.send:enabled:hover { background: var(--ui-primary-hover); }
+.stop { background: var(--ui-ink); color: var(--ui-surface); padding: 0 13px; }
+.tip { margin: 8px 0 0; font-size: 11px; color: var(--muted); text-align: center; }
+.answer-actions { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; margin: 12px 0 0 -4px; color: var(--ink-soft); }
+.answer-actions :is(a,button) {
+  display: flex; align-items: center; gap: 5px;
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 0 5px;
+  color: inherit;
 }
-/* 发送按钮：38px 圆形实心、只有图标（与 ChatGPT 一致） */
-.send {
-  width: 38px;
-  height: 38px;
-  flex: none;
-  background: var(--ui-ink);
-  color: var(--ui-surface);
+.answer-actions svg {
+  width: 16px; height: 16px; fill: none;
+  stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
 }
-.send svg {
-  display: block;
+.answer-actions :is(a,button):hover { color: var(--ink); background: var(--ui-hover); }
+@media (max-width: 680px) {
+  .chat-room { --gutter: 14px; }
+  .msg-row { margin-bottom: 20px; gap: 0; }
+  .avatar.sm { position: absolute; top: 0; left: 0; width: 29px; height: 29px; border-radius: 10px; }
+  .name { margin: 3px 0 12px 38px; font-size: 15px; }
+  .bubble { font-size: 15px; }
+  .composer-box { padding: 11px 8px 7px; border-radius: 17px; }
+  .tip { display: none; }
+  .actions { gap: 0; margin-top: 8px; }
+  .suggestions { grid-template-columns: 1fr; gap: 8px; max-width: 400px; }
+  .suggestions button { padding: 10px 12px; font-size: 13px; }
+  .empty p { margin-bottom: 20px; font-size: 14px; }
+  .empty-avatar { width: 50px; height: 50px; border-radius: 16px; margin-bottom: 14px; }
+  .answer-actions { column-gap: 4px; }
+  .answer-actions :is(a,button) { font-size: 12px; padding: 0 3px; }
 }
-.send:disabled {
-  background: light-dark(#e5e5e8, #262932);
-  color: light-dark(#a9a9b4, #b8bfcc);
-  cursor: not-allowed;
+@media (max-height: 800px) {
+  .msg-row { margin-bottom: 16px; }
+  .messages { padding-top: 18px; }
+  .tip { display: none; }
 }
-.send:not(:disabled):hover {
-  background: var(--ui-ink-hover);
+@media (max-height: 600px) {
+  .composer { padding-block: 6px; }
+  .composer-box { padding-block: 8px; }
 }
-.stop {
-  height: 38px;
-  padding: 0 14px;
-  border: 1px solid rgb(var(--ui-edge) / 0.12);
-  color: var(--ink-soft);
-  background: var(--ui-surface);
-}
-.stop:hover {
-  background: var(--user-bubble);
-}
-.tip {
-  margin: 8px 4px 0;
-  font-size: 11px;
-  color: var(--muted);
-  text-align: center;
-}
-
-/* ===== 移动端适配 ===== */
-@media (max-width: 640px) {
-  /* 标题和操作按钮一行放不下：让右侧操作换到第二行，标题保留完整宽度 */
-  .chat-header {
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 12px 14px;
-  }
-  .h-left {
-    flex: 1 1 100%;
-  }
-  .h-right {
-    width: 100%;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .title-box {
-    min-width: 0;
-  }
-  .title-box h1 {
-    font-size: 16px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .avatar {
-    width: 34px;
-    height: 34px;
-  }
-  .messages {
-    padding: 18px 12px 8px;
-  }
-  .composer {
-    padding: 10px 12px 14px;
-  }
-  /* 窄屏一行放不下「输入 + 3 个图标 + 发送」：图标行换到输入框下方，输入区保留整行宽度 */
-  .composer-box {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 4px 8px 6px 16px;
-    border-radius: 22px;
-  }
-  .actions {
-    justify-content: flex-end;
-    padding-bottom: 2px;
-  }
-  .col {
-    max-width: 88%;
-  }
-  .room-id {
-    display: none;
-  }
-}
-
 /* ===== 本轮可观测性：工具调用 ===== */
 .trace-block {
   margin: 0 0 10px;
@@ -1129,11 +905,7 @@ a.src-title:hover {
   color: var(--ui-error);
 }
 
-.answer-actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 13px; color: var(--ink-soft); }
-.answer-actions button, .answer-actions a { display: flex; align-items: center; gap: 5px; font: inherit; color: inherit; text-decoration: none; }
-.answer-actions :is(a,button):hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
-  .tool-dot { animation: none; }
-
+  .empty, .msg-row:last-child, .caret, .tool-dot { animation: none; }
 }
 </style>

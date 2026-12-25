@@ -26,8 +26,8 @@ const visible = ref(false)
 <style scoped>
 .password-field { display: grid; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .control { position: relative; }
-input { width: 100%; padding: 12px 46px 12px 14px; border: 1px solid #0002; border-radius: 10px; font-size: 14px; color: var(--ink); }
-input:focus { outline: 1px solid #0005; }
+input { width: 100%; padding: 12px 46px 12px 14px; border: 1px solid var(--line); background: var(--ui-surface); border-radius: 10px; font-size: 14px; color: var(--ink); }
+input:focus { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-tint); }
 input::-ms-reveal { display: none; }
 button { position: absolute; inset: 0 0 0 auto; width: 44px; color: inherit; display: grid; place-items: center; }
 button:hover { color: var(--ink); }

@@ -91,15 +91,16 @@ function visit(row){
 <style scoped>
 .search-launch {
   min-width: 0;
-  height: 40px;
+  width: clamp(240px, 29vw, 460px);
+  height: 36px;
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 0 18px;
-  border-radius: 999px;
-  background: var(--ui-surface);
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
   color: light-dark(#586274, #c1cada);
-  border: 1px solid light-dark(#c7d0df, #525b6c);
+  border: 1px solid var(--line);
   box-shadow: 0 1px 3px #2236530a;
   font-size: 14px;
   transition: border-color .16s, box-shadow .16s;
@@ -114,9 +115,13 @@ function visit(row){
 @media (max-width: 760px) {
   .search-launch { height: 36px; gap: 7px; padding: 0 12px; font-size: 13px; }
 }
-@media (max-width: 460px) {
-  .search-launch { gap: 5px; padding: 0 8px; }
+@media (max-width: 650px) {
+  .search-launch { gap: 5px; padding: 0 8px; width: auto; }
   .search-launch span span { display: none; }
+}
+@media (max-width: 460px) {
+  .search-launch { background: transparent; border-color: transparent; box-shadow: none; }
+  .search-launch span { display: none; }
 }
 dialog {margin:10vh auto;width:min(92vw,620px);max-height:75vh;border:1px solid #8884;border-radius:20px;background:var(--ui-surface);color:var(--ui-ink);padding:20px}
 dialog::backdrop {background:#10142466}

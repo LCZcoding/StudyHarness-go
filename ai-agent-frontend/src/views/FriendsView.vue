@@ -1,6 +1,6 @@
 <template>
   <div class="friends-layout">
-    <AppTopBar v-if="isAuthenticated" />
+    <AppTopBar v-if="isAuthenticated" standalone />
     <main class="friends">
       <BackLink :to="isAuthenticated ? '/guide' : loginTarget" />
       <h1>友链</h1>
@@ -50,10 +50,10 @@ onMounted(async () => {
 <style scoped>
 .friends-layout { display: flex; flex-direction: column; height: 100%; }
 .friends { flex: 1; min-height: 0; width: 100%; overflow: auto; max-width: 740px; margin: 0 auto; padding: clamp(24px, 7vw, 76px) 24px; }
-h1 { margin: 24px 0; font-size: clamp(32px, 6vw, 48px); font-weight: 500; }
-ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid light-dark(#dfdfdb, #404550); }
+h1 { margin: 24px 0; font-size: clamp(26px, 4vw, 34px); font-weight: 650; }
+ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 li a { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 12px; border-bottom: 1px solid light-dark(#dfdfdb, #404550); color: inherit; text-decoration: none; }
-li a:hover { background: light-dark(#f4f4f0, #262932); }
+li a:hover { background: var(--ui-tint); }
 li strong, li small { display: block; overflow-wrap: anywhere; }
-li small { margin-top: 4px; color: light-dark(#626360, #b8bfcc); }
+li small { margin-top: 4px; color: var(--ink-soft); }
 </style>

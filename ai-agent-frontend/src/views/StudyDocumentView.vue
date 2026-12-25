@@ -814,11 +814,12 @@ async function submit() {
 
 <style scoped>
 .document-reader {
-  --paper: light-dark(#f1f4fa, #141925);
+  --paper: light-dark(#eef3fa, #10151f);
   --panel: var(--surface);
   --edge: var(--line);
   --muted: var(--ink-soft);
   height: 100%;
+  overflow: clip;
   display: flex;
   flex-direction: column;
   color: var(--ink);
@@ -830,7 +831,7 @@ async function submit() {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 7px clamp(12px, 1.5vw, 24px);
+  padding: 6px clamp(12px, 1.5vw, 24px);
   background: var(--panel);
   border-bottom: 1px solid var(--edge);
 }
@@ -854,6 +855,7 @@ h1 {
   background: var(--panel);
   color: var(--ink);
   font-size: 13px;
+  transition: background-color .14s, border-color .14s;
 }
 .turn { flex: none; padding: 0; width: 32px; min-height: 44px; font-size: 24px; line-height: 1; }
 .control:hover:enabled, .control[aria-pressed="true"] { background: var(--surface-soft); }
@@ -869,6 +871,14 @@ h1 {
 .zoom-tools span { margin-right: 8px; }
 .zoom-tools button { font-size: 18px; padding: 2px 9px; }
 .zoom-tools select { padding-inline: 6px; }
+/* 先以可用宽度定位课件与文字层，再让预览和批注一起移入。 */
+@media (prefers-reduced-motion: no-preference) {
+  .reader-body { animation: reveal-reader 440ms cubic-bezier(.22,.72,.18,1); }
+}
+@keyframes reveal-reader {
+  from { opacity: .35; transform: translateX(min(5vw, 72px)); }
+  to { opacity: 1; transform: none; }
+}
 .preview, .margin { min-width: 0; overflow: auto; }
 .preview {
   container-type: inline-size;
@@ -895,7 +905,14 @@ h1 {
   .controls { flex-wrap: wrap; justify-content: end; }
   .turn { width: 28px; }
 }
-@container (max-width: 400px) {
+@container (max-width: 420px) {
+  .preview-tools { gap: 6px; }
+  .preview-tools .control { padding-inline: 7px; }
+  .zoom-tools select { max-width: 84px; }
+  .desk { gap: 3px; padding-inline: 3px; }
+  .page-scroll { scrollbar-width: thin; }
+}
+@container (max-width: 345px) {
   .preview-tools { grid-template-columns: 1fr; justify-items: center; }
   .controls { justify-self: center; }
 }
@@ -907,7 +924,7 @@ h1 {
   container-type: size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-content: start;
+  align-content: safe center;
   gap: 6px;
   padding: 4px 6px 8px;
 }
@@ -997,8 +1014,8 @@ h1 {
   font-size: 13px;
 }
 .send { margin-top: 9px; }
-.send, .ask-page { color: var(--surface); background: var(--accent); border-color: var(--accent); }
-.send:hover:enabled, .ask-page:hover:enabled { background: light-dark(#2748b9, #bacaff); }
+.send, .ask-page { color: white; background: var(--ui-primary); border-color: var(--ui-primary); }
+.send:hover:enabled, .ask-page:hover:enabled { background: var(--ui-primary-hover); }
 .count { color: var(--muted); font-size: 12px; }
 .saved-card { margin-top: 11px; --branch: light-dark(#bacbf5, #536791); }
 .saved-card :deep(.answer), .saved-card :deep(.edit-box textarea) { font-size: 15px; }

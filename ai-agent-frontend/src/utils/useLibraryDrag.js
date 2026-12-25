@@ -77,14 +77,17 @@ export function useLibraryDrag(name, items, keyOf, move, report, disabled, folde
       const rect = event.currentTarget.getBoundingClientRect()
       return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
     }
+    // 拖过图标、文字等子元素时会先收到 dragenter，停住时不一定再有 dragover。
+    function indicate(event) {
+      if (!accepts()) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      indicator.value = id + '/' + position(event)
+    }
     return {
       'data-drop': indicator.value.startsWith(id + '/') ? indicator.value.slice(id.length + 1) : undefined,
-      onDragover(event) {
-        if (!accepts()) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'move'
-        indicator.value = id + '/' + position(event)
-      },
+      onDragenter: indicate,
+      onDragover: indicate,
       onDragleave(event) {
         if (!event.currentTarget.contains(event.relatedTarget) && indicator.value.startsWith(id + '/')) {
           indicator.value = ''

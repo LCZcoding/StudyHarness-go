@@ -321,14 +321,14 @@ nav.show-key::after { transform: translateX(100%); }
 }
 @media (max-height: 480px) { .settings-header { position: static; } }
 h1, h2, p { margin: 0; }
-h1 { font-size: clamp(25px, 5vw, 34px); }
+h1 { font-size: clamp(24px, 3vw, 28px); }
 h2 { font-size: 18px; }
 p { font-size: 14px; line-height: 1.6; color: light-dark(#57575e, #b8bfcc); }
 fieldset, .form { min-width: 0; }
 .panel {
   margin-top: 24px;
   padding: clamp(16px, 4vw, 28px);
-  border: 1px solid light-dark(#e4e4e2, #262932);
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--ui-surface);
 }
@@ -407,7 +407,7 @@ button {
   font-size: 14px;
   cursor: pointer;
 }
-.primary { border-color: var(--ui-ink); background: var(--ui-ink); color: var(--ui-surface); }
+.primary { border-color: transparent; background: var(--ui-primary); color: white; }
 :is(input, button):focus-visible { outline: 2px solid light-dark(#345782, #91b7ff); outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: default; }
 .confirmation { padding: 10px 12px; border-left: 2px solid light-dark(#9d5b2a, #efbd73); background: light-dark(#faf5ef, #373028); }

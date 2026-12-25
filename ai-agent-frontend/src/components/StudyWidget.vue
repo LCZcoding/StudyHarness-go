@@ -1,5 +1,5 @@
 <template>
-  <section class="study-widget" @mouseup.stop @pointerup.stop @keyup.stop>
+  <section class="study-widget" :class="{ plotted: widget?.type === 'function_plot' }" @mouseup.stop @pointerup.stop @keyup.stop>
     <template v-if="widget">
       <header>{{ widget.title }}</header>
       <template v-if="widget.type === 'quiz'">
@@ -31,14 +31,15 @@ const choice = ref(null), checked = ref(false), flipped = ref(false)
 
 <style scoped>
 .study-widget {
-  --accent: light-dark(#106c60,#71dfc4);
+  --accent: var(--ui-accent);
+  container-type: inline-size;
   color-scheme: inherit;
-  border: 1px solid color-mix(in srgb,var(--accent) 28%,transparent);
-  background: color-mix(in srgb,var(--accent) 5%,transparent);
-  border-radius: 14px; padding: 12px; margin: 10px 0; min-width: 0;
+  border: 1px solid color-mix(in srgb,var(--accent) 9%,transparent);
+  background: var(--ui-tint);
+  border-radius: 16px; padding: clamp(12px, 2vw, 22px); margin: 16px 0; min-width: 0;
   white-space: normal; overflow-wrap: anywhere; font-size:14px; line-height:1.55;
 }
-header { font-weight:700; color:var(--accent); margin-bottom:8px }
+header { font-size: 17px; font-weight:650; color:var(--accent); margin-bottom:8px }
 .study-widget :deep(button) {
   font:inherit; color:inherit; background:transparent; padding:5px 10px; cursor:pointer;
   border-radius:8px; border:1px solid color-mix(in srgb,currentColor 28%,transparent);
@@ -50,4 +51,11 @@ header { font-weight:700; color:var(--accent); margin-bottom:8px }
 .option,.flip { display:block; width:100%; margin:6px 0; text-align:left; white-space:pre-wrap }
 .study-widget .flip { text-align:center; min-height:110px; padding:18px }
 small { display:block; color:var(--accent); margin-top:10px }
+.plotted :deep(.formula) { font: italic 20px/1.5 "Cambria Math", Georgia, serif; }
+.plotted :deep(.controls button) { border-color: var(--line); background: var(--ui-surface); }
+@container (min-width: 540px) {
+  .plotted header { width: 45%; }
+  .plotted :deep(svg) { float: right; width: 49%; max-height: 196px; margin: -43px 0 0 6%; }
+  .plotted :deep(label) { width: 42%; margin-top: 14px; }
+}
 </style>

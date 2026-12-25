@@ -136,7 +136,7 @@ function cancel(event) {
   width: min(100%, calc(var(--preview-max-height) * var(--page-ratio)));
   margin-inline: auto;
   background: #fff;
-  box-shadow: 0 2px 12px #19242f12;
+  box-shadow: 0 3px 18px #162d5012, 0 1px 3px #162d501a;
 }
 .sheet img, .sheet :deep(canvas) {
   width: 100%;

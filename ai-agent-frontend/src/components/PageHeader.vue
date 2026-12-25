@@ -24,10 +24,10 @@ defineProps({
 .topbar {
   flex: none;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 26px 32px 18px;
+  padding: 14px max(32px, (100% - 976px) / 2) 22px;
   border-bottom: 1px solid rgb(var(--ui-edge) / 0.06);
   background: var(--ui-bg);
 }
@@ -36,12 +36,13 @@ defineProps({
 }
 .eyebrow {
   font-size: 11px;
-  letter-spacing: 2px;
-  color: var(--ui-ink-dim);
+  letter-spacing: 1.4px;
+  color: var(--ui-accent);
+  font-weight: 600;
 }
 .title {
   margin: 6px 0 0;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.2px;
   color: var(--ui-ink);
@@ -49,7 +50,7 @@ defineProps({
 .subtitle {
   margin: 5px 0 0;
   font-size: 13.5px;
-  color: light-dark(#6e6e80, #b8bfcc);
+  color: var(--ui-ink-soft);
 }
 .top-actions {
   display: flex;
@@ -60,8 +61,9 @@ defineProps({
 
 @media (max-width: 820px) {
   .topbar {
-    padding: 20px 18px 14px;
-    flex-direction: column;
+    padding: 12px 18px 16px;
+    flex-wrap: wrap;
+    gap: 12px;
     align-items: flex-start;
   }
 }

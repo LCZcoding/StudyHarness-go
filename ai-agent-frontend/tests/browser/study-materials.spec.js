@@ -837,8 +837,13 @@ test('公开友链、密码显隐、登录首页和退出确认', async ({ page 
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL(/\/guide$/)
   await expect(page.getByText('导数的几何意义是什么？')).toBeVisible()
+  const menu = page.getByRole('button', { name: '展开导航栏' })
+  await menu.click()
   await page.getByRole('link', { name: '友链' }).click()
+  await expect(page.getByRole('heading', { name: '友链' })).toBeVisible()
+  await expect(menu).toHaveCount(0)
   await page.getByText('← 返回').click()
+  await menu.click()
   await page.getByRole('button', { name: '退出登录' }).click()
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   expect(state.user).toBe('alice')
@@ -889,7 +894,7 @@ test('登录前查看友链后仍能恢复指定资料夹', async ({ page }) => 
   await expect(page).toHaveURL(/\/guide$/)
 })
 
-test('自动填充没有触发输入事件时仍可登录，友链、主题、设置、退出登录按顺序显示', async ({ page }) => {
+test('自动填充没有触发输入事件时仍可登录，设置、友链、主题、退出登录在侧栏底部横排', async ({ page }) => {
   const state = await stubSite(page)
   state.user = null
   await page.goto('/login')
@@ -911,9 +916,11 @@ test('自动填充没有触发输入事件时仍可登录，友链、主题、�
   const logout = await page.getByRole('button', { name: '退出登录' }).boundingBox()
   const theme = await page.getByRole('button', { name: /切换到.*模式/ }).boundingBox()
   const settings = await page.getByRole('link', { name: '设置', exact: true }).boundingBox()
-  expect(link.y).toBeLessThan(theme.y)
-  expect(theme.y).toBeLessThan(settings.y)
-  expect(settings.y).toBeLessThan(logout.y)
+  expect(settings.x + settings.width).toBeLessThanOrEqual(link.x)
+  expect(link.x + link.width).toBeLessThanOrEqual(theme.x)
+  expect(theme.x + theme.width).toBeLessThanOrEqual(logout.x)
+  expect(new Set([settings.y, link.y, theme.y, logout.y]).size).toBe(1)
+  expect(settings.y).toBeGreaterThan(page.viewportSize().height - 70)
 })
 
 test('生成笔记后手动收藏，刷新后可改名和移除，原对话仍在', async ({ page }) => {
@@ -1370,8 +1377,11 @@ test('固定顶栏在资料库、阅读和聊天页提供唯一的搜索、GitHu
     expect(button.x).toBeGreaterThan(link.x + link.width)
     expect(button.x + button.width).toBeLessThan(avatar.x)
     expect(button.y + button.height / 2).toBeCloseTo(box.y + box.height / 2, 0)
-    expect(box.width).toBeGreaterThan(550)
-    expect(box.x + box.width / 2).toBeCloseTo(680, 0)
+    // 搜索移到话题右侧，给对话标题和课件目录留出阅读空间。
+    const title = await page.locator('.app-topbar .identity').boundingBox()
+    expect(box.width).toBeGreaterThan(350)
+    expect(box.x).toBeGreaterThanOrEqual(title.x + title.width - 1)
+    expect(box.x + box.width / 2).toBeGreaterThan(680)
     await launch.click()
     await expect(page.getByRole('searchbox')).toBeFocused()
     await page.keyboard.press('Escape')
@@ -1726,4 +1736,98 @@ test('批注版本隔离、审查、原图追问及采纳', async ({ page }) => 
   await expect(card).toContainText('已采纳')
   await page.reload()
   await expect(card).toContainText('新答案')
+})
+
+test('对话和导航共用侧栏，进入课件自动收起，临时展开后返回资料库恢复导航', async ({ page }) => {
+  const state = await stubSite(page)
+  state.documents = [{ ...pdf, format: 'PPTX', filename: '导数.pptx' }]
+  await page.route('/api/study-documents/' + pdf.id, r => r.fulfill({ json: state.documents[0] }))
+  await page.route('/api/conversations', r => r.fulfill({ json: { conversations: [
+    { conversationId: 'a', title: '导数', updatedAt: new Date().toISOString() },
+    { conversationId: 'b', title: '极限', updatedAt: '2024-01-01T08:00:00Z' }
+  ] } }))
+  await page.route('**/conversations/*/messages', r => r.fulfill({ json: { messages: [] } }))
+  await page.goto('/guide')
+  const menu = page.locator('.rail')
+  const toggle = page.locator('.app-topbar .toggle')
+  const title = page.locator('.app-topbar .topic')
+  await expect(title).toHaveText('导数')
+  await expect(menu.getByText('今天')).toBeVisible()
+  await menu.getByRole('button', { name: '极限' }).click()
+  await expect(title).toHaveText('极限')
+  await menu.getByRole('button', { name: '新对话' }).click()
+  await expect(title).toHaveText('新对话')
+  await menu.getByRole('link', { name: '资料库' }).click()
+  await expect(page.locator('.history')).toHaveCount(0)
+  await expect(menu).toBeVisible()
+  const read = page.getByRole('link', { name: '开始阅读源文件' })
+  await read.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(menu).toBeHidden()
+  const sheet = page.locator('.sheet')
+  await expect(sheet).toBeVisible()
+  await page.locator('.reader-body').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  const original = await sheet.boundingBox()
+  await toggle.click()
+  await expect(menu.getByRole('button', { name: '收起导航栏' })).toBeFocused()
+  expect(await sheet.boundingBox()).toEqual(original)
+  await page.keyboard.press('Escape')
+  await expect(toggle).toBeFocused()
+  await page.getByText('← 返回').click()
+  await expect(menu).toBeVisible()
+  await toggle.click()
+  await expect(menu).toBeHidden()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await read.click()
+  await expect(page.locator('.reader-body')).toHaveCSS('animation-name', 'none')
+  await page.getByText('← 返回').click()
+  await expect(read).toBeVisible()
+  await expect(menu).toBeHidden()
+  await toggle.click()
+  await expect(menu).toBeVisible()
+})
+
+test('窄屏对话可以从抽屉切换，正文和输入框不超出屏幕', async ({ page }) => {
+  await stubSite(page)
+  await page.route('/api/conversations/demo/messages', route => route.fulfill({ json: { messages: [
+    { messageId: 1, role: 'ASSISTANT', type: 'ANSWER', content: '中文回答和公式 $x^2$' }
+  ] } }))
+  await page.setViewportSize({ width: 375, height: 740 })
+  await page.goto('/guide/demo')
+  await expect(page.locator('.rail')).toBeHidden()
+  const avatar = await page.locator('.msg-row .avatar').boundingBox()
+  const body = await page.locator('.bubble.ai').boundingBox()
+  expect(body.y).toBeGreaterThanOrEqual(avatar.y + avatar.height)
+  for (const width of [320, 375, 768]) {
+    await page.setViewportSize({ width, height: 667 })
+    for (const css of ['.app-topbar', '.view', '.messages', '.composer-box']) {
+      expect(await page.locator(css).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    }
+  }
+  await page.getByRole('button', { name: '展开导航栏' }).click()
+  await page.getByRole('button', { name: '新对话' }).click()
+  await expect(page.locator('.rail')).toBeHidden()
+  await expect(page.locator('.empty')).toBeVisible()
+})
+
+test('新对话不预载公式解析器，提问后仍能显示公式与操作栏', async ({ page }) => {
+  await stubSite(page)
+  await page.route('/api/conversations', r => r.fulfill({ json: r.request().method() === 'POST'
+    ? { conversationId: 'demo' } : { conversations: [] } }))
+  await page.route('/api/ai/chat/stream', r => r.fulfill({
+    contentType: 'text/event-stream',
+    body: 'event: delta\ndata: {"text":"函数 $x^2$"}\n\nevent: done\ndata: {"messageId":42}\n\n'
+  }))
+  const modules = []
+  page.on('request', req => {
+    if (req.url().includes('/utils/chatSegments.js')) modules.push(req.url())
+  })
+  await page.goto('/guide')
+  await expect(page.locator('.empty')).toBeVisible()
+  expect(modules).toHaveLength(0)
+  await page.locator('.chat-room textarea').fill('举例')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.locator('.bubble .katex')).toBeVisible()
+  await expect(page.locator('.answer-actions').getByRole('button', { name: '把这轮做成题' })).toBeVisible()
+  expect(modules).toHaveLength(1)
 })

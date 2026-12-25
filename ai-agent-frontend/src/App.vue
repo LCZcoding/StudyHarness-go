@@ -9,9 +9,9 @@
 <script setup></script>
 
 <style>
-.page-enter-active,
-.page-leave-active {
-  transition: opacity 0.22s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter-active { transition: opacity .16s ease; }
+  .page-leave-active { transition: opacity .1s ease; }
 }
 .page-enter-from,
 .page-leave-to {

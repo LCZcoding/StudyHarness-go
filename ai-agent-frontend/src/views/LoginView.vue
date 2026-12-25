@@ -230,7 +230,7 @@ function safeRedirect(target) {
   padding-bottom: 24px;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: linear-gradient(180deg, var(--ui-nav), var(--ui-bg) 80%);
 }
 
 .topbar {
@@ -245,15 +245,16 @@ function safeRedirect(target) {
 }
 .brand :deep(svg) { width: 32px; height: 32px; }
 .brand { display:inline-flex; align-items:center; gap:8px;
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.65px;
 }
 .friends-link {
   margin-top: 12px;
   padding: 11px;
-  border: 1px solid light-dark(#ccc, #404550);
-  border-radius: 999px;
+  color: var(--ui-accent);
+  border: 1px solid var(--line);
+  border-radius: 11px;
   text-align: center;
   font-size: 14px;
   font-weight: 500;
@@ -261,17 +262,22 @@ function safeRedirect(target) {
 .friends-link:hover { background: light-dark(#f2f2f2, #262932); border-color: light-dark(#999, #b8bfcc); }
 
 .card {
-  flex: 1 0 auto;
+  flex: none;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  width: min(400px, 90vw);
-  margin: 0 auto;
+  width: min(446px, 92vw);
+  margin: auto;
+  padding: clamp(24px, 4vw, 38px);
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 22px;
+  box-shadow: 0 14px 56px #1e38640e, 0 2px 6px #1e386407;
 }
 .card h1 {
   margin: 0;
   font-size: 28px;
-  font-weight: 400;
+  font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -308,7 +314,8 @@ form {
   transition: border-color 0.16s ease;
 }
 .field input:focus {
-  border-color: rgba(0, 0, 0, 0.32);
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-tint);
 }
 .field input::placeholder {
   color: light-dark(#9b9ba8, #b8bfcc);
@@ -360,19 +367,26 @@ button.captcha-refresh:not(:disabled):hover {
 button {
   margin-top: 6px;
   padding: 12px;
-  border-radius: 999px;
+  border-radius: 11px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--ui-surface);
-  background: var(--ui-ink);
+  color: white;
+  background: var(--ui-primary);
   transition: background 0.16s ease, opacity 0.16s ease;
 }
 button:not(:disabled):hover {
-  background: var(--ui-ink-hover);
+  background: var(--ui-primary-hover);
 }
 button.return-login, button.return-login:not(:disabled):hover { color: var(--ui-accent); background: transparent; }
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+@media (max-width: 560px) {
+  .topbar { padding: 14px; gap: 8px; }
+  .brand { font-size: 16px; }
+  .brand :deep(svg) { width: 24px; height: 24px; }
+  .card { padding: 22px 18px; border-radius: 17px; }
+  .captcha-image { flex-wrap: wrap; }
 }
 </style>

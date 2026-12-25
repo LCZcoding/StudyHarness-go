@@ -116,6 +116,7 @@
 </template>
 
 <script setup>
+import '../styles/markdown.css'
 import StudyWidget from './StudyWidget.vue'
 import WidgetEditor from './WidgetEditor.vue'
 import { answerBlocks } from '../utils/widgets.js'

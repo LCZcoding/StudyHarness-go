@@ -20,7 +20,7 @@ const routes = [
     component: () => import('../views/FriendsView.vue')
   },
   {
-    // 登录后的页面统一套一层「左侧 68px 图标栏 + 右侧页面」，
+    // 登录后的页面共用导航栏和顶部搜索。
     path: '/',
     component: AppShell,
     children: [

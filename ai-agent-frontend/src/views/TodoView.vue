@@ -215,7 +215,7 @@ onMounted(load)
   padding: 32px 32px 72px;
 }
 .todo-wrap {
-  max-width: 860px;
+  max-width: 960px;
 }
 
 .btn {
@@ -224,7 +224,7 @@ onMounted(load)
   justify-content: center;
   gap: 6px;
   padding: 9px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   font-size: 13px;
   line-height: 1;
   border: 1px solid rgb(var(--ui-edge) / 0.14);
@@ -237,13 +237,13 @@ onMounted(load)
   background: var(--ui-hover);
 }
 .btn.primary {
-  background: var(--ui-ink);
-  border-color: var(--ui-ink);
-  color: var(--ui-surface);
+  background: var(--ui-primary);
+  border-color: transparent;
+  color: #fff;
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: var(--ui-ink-hover);
+  background: var(--ui-primary-hover);
 }
 .btn.ghost {
   border-color: rgb(var(--ui-edge) / 0.14);

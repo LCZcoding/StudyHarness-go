@@ -2,7 +2,7 @@
   <div class="page">
     <PageHeader
       eyebrow="PROGRESS · 进度"
-      title="你积累了多少"
+      title="学习概览"
       subtitle="已掌握的资料、连续天数、到期数量与近 8 周作答量。"
     >
       <template #actions>
@@ -20,20 +20,20 @@
         <div v-if="!loading && data" class="wrap">
           <section class="stats">
             <div class="stat">
-              <div class="label">MASTERED · 已掌握资料</div>
+              <div class="label">已掌握资料</div>
               <div class="value">{{ data.masteredItems }}<small> / {{ data.totalItems }}</small></div>
-              <div class="foot">该资料下所有题最近一次都判 PASS</div>
+              <div class="foot">所有题最近一次作答均已通过</div>
             </div>
             <div class="stat">
-              <div class="label">STREAK · 连续学习</div>
+              <div class="label">连续学习</div>
               <div class="value">{{ data.streakDays }}<small> 天</small></div>
               <div class="foot">按作答日期连续计算</div>
             </div>
             <div class="stat">
-              <div class="label">DUE · 待复习</div>
+              <div class="label">待复习</div>
               <div class="value">{{ data.dueCount }}<small> 道</small></div>
               <div class="foot">
-                <RouterLink to="/todo" class="link">去待办清掉 →</RouterLink>
+                <RouterLink to="/todo" class="link">查看待办 →</RouterLink>
               </div>
             </div>
           </section>
@@ -137,12 +137,12 @@ onMounted(load)
   padding: 32px 32px 72px;
 }
 .wrap {
-  max-width: 860px;
+  max-width: 976px;
 }
 
 .btn {
   padding: 9px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   font-size: 13px;
   line-height: 1;
   border: 1px solid rgb(var(--ui-edge) / 0.14);
@@ -180,26 +180,24 @@ onMounted(load)
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  background: var(--ui-tint);
+  border-radius: 16px;
 }
 .stat {
-  padding: 34px 28px;
+  padding: 26px;
 }
 .stat + .stat {
   border-left: 1px solid var(--line);
 }
-.stat:first-child {
-  padding-left: 4px;
-}
 .stat .label {
-  font-size: 11.5px;
+  font-size: 14px;
   letter-spacing: 0.2px;
   color: var(--ink-dim);
 }
 .stat .value {
   margin-top: 12px;
-  font-size: 38px;
+  font-size: 36px;
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -276,7 +274,7 @@ onMounted(load)
   gap: 8px;
 }
 .bar-num {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ink-dim);
 }
 .bar-track {
@@ -288,8 +286,8 @@ onMounted(load)
 }
 .bar {
   width: min(28px, 100%);
-  border-radius: 3px 3px 0 0;
-  background: var(--ui-ink);
+  border-radius: 6px 6px 0 0;
+  background: var(--ui-primary);
   min-height: 2px;
   transition: height 0.5s var(--ease);
 }
@@ -310,7 +308,7 @@ onMounted(load)
     grid-template-columns: minmax(0, 1fr);
   }
   .stat {
-    padding: 22px 4px;
+    padding: 16px 20px;
   }
   .stat + .stat {
     border-left: none;

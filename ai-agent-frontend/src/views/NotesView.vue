@@ -188,7 +188,7 @@ onMounted(load)
   justify-content: center;
   gap: 6px;
   padding: 9px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   font-size: 13px;
   line-height: 1;
   border: 1px solid rgb(var(--ui-edge) / 0.14);
@@ -201,13 +201,13 @@ onMounted(load)
   background: var(--ui-hover);
 }
 .btn.primary {
-  background: var(--ui-ink);
-  border-color: var(--ui-ink);
-  color: var(--ui-surface);
+  background: var(--ui-primary);
+  border-color: transparent;
+  color: #fff;
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: var(--ui-ink-hover);
+  background: var(--ui-primary-hover);
 }
 .btn.ghost {
   color: var(--ink-soft);
@@ -244,7 +244,8 @@ onMounted(load)
   transition: background 0.16s ease;
 }
 .row-link:hover {
-  background: rgb(var(--ui-edge) / 0.02);
+  background: var(--ui-surface-soft);
+  border-radius: 12px;
 }
 .row-title {
   margin: 0;
@@ -329,7 +330,8 @@ aside { width: clamp(190px, 21%, 280px); padding: 28px 16px; font-size: 14px; }
 .group-head { font-weight: 650; }
 .group-head button { font-size: 20px; }
 .group { border-radius: 10px; padding-right: 8px; margin: 3px 0; }
-.group:hover, .selected { background: var(--surface-soft); }
+.group:hover { background: var(--ui-surface-soft); }
+.group.selected { color: var(--accent); background: var(--ui-selected); }
 .choose, .row-link { flex: 1; min-width: 0; text-align: left; font-size: inherit; }
 .choose span { overflow-wrap: anywhere; }
 small { color: var(--ink-soft); }

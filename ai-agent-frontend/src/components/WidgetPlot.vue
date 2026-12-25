@@ -86,9 +86,10 @@ const variance = computed(()=>projections.value.reduce((sum,q)=>sum+(q.d/20)**2,
     示例数据 · 橙点为投影 · 方差 {{ variance.toFixed(3) }}
   </template>
   <template v-else>
-    <div>{{ descent ? 'L(x) = x²' : 'y = '+formula[0] }}</div>
+    <div class="formula">{{ descent ? 'L(x) = x²' : 'y = '+formula[0] }}</div>
     <svg viewBox="0 0 300 174" role="img" aria-label="函数与坐标轴">
-      <path :d="'M10 '+(descent?156:84)+'h280 M150 5v155'" stroke="currentColor" opacity=".4"/>
+      <path v-if="!descent" d="M10 48H290M10 120H290M80 10V156M220 10V156" stroke="currentColor" opacity=".08" stroke-dasharray="3 3"/>
+      <path :d="'M10 '+(descent?156:84)+'h280l-5 -3m5 3 -5 3 M150 160V5l-3 5m3 -5 3 5'" fill="none" stroke="currentColor" opacity=".53"/>
       <polyline :points="curve" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
       <g v-if="descent">
         <circle v-for="(x,i) in path" :key="i" :cx="point(x).x" :cy="point(x).y" :r="i===path.length-1?5:3" fill="#e18838" :opacity="i===path.length-1?1:.45"/>

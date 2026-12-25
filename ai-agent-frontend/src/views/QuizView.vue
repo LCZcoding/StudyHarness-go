@@ -133,6 +133,7 @@
 </template>
 
 <script setup>
+import '../styles/markdown.css'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
@@ -332,7 +333,7 @@ onMounted(load)
   justify-content: center;
   gap: 6px;
   padding: 9px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   font-size: 13px;
   line-height: 1;
   border: 1px solid rgb(var(--ui-edge) / 0.14);
@@ -345,13 +346,13 @@ onMounted(load)
   background: var(--ui-hover);
 }
 .btn.primary {
-  background: var(--ui-ink);
-  border-color: var(--ui-ink);
-  color: var(--ui-surface);
+  background: var(--ui-primary);
+  border-color: transparent;
+  color: #fff;
   font-weight: 500;
 }
 .btn.primary:hover {
-  background: var(--ui-ink-hover);
+  background: var(--ui-primary-hover);
 }
 .btn.ghost {
   border-color: rgb(var(--ui-edge) / 0.14);
@@ -402,14 +403,14 @@ onMounted(load)
 .quiz-progress {
   height: 3px;
   margin: 14px 0 8px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   background: rgb(var(--ui-edge) / 0.07);
   overflow: hidden;
 }
 .quiz-progress i {
   display: block;
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   background: var(--ui-ink);
   transition: width 0.5s var(--ease);
 }
@@ -460,7 +461,7 @@ onMounted(load)
   flex: none;
   margin-left: auto;
   padding: 3px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   font-size: 10.5px;
   letter-spacing: 0.4px;
 }
@@ -686,7 +687,7 @@ onMounted(load)
   flex: 1;
   min-width: 0;
   padding: 10px 14px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   border: 1px solid rgb(var(--ui-edge) / 0.12);
   background: var(--ui-surface);
   color: var(--ink);

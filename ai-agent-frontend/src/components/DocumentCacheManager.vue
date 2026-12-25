@@ -140,17 +140,17 @@ onBeforeUnmount(() => unsubscribe?.())
 </script>
 
 <style scoped>
-.cache { margin: 0 0 16px; padding: 12px 16px; background: var(--ui-surface); border: 1px solid light-dark(#e5e4df, #262932); border-radius: 10px; }
-.group { border-top: 1px solid light-dark(#eeedea, #262932); }
+.cache { margin: 0 0 16px; padding: 12px 16px; background: var(--ui-surface); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.group { border-top: 1px solid var(--line); }
 .group summary { padding: 10px 0; font-size: 14px; overflow-wrap: anywhere; }
 .group svg { vertical-align: -3px; margin-right: 4px; }
 .group ul { padding-left: 20px; }
 dialog { overflow-wrap: anywhere; }
 summary { display: flow-root list-item; cursor: pointer; font-weight: 600; }
-summary span { float: right; font-weight: 400; color: light-dark(#575953, #b8bfcc); }
-p, small { color: light-dark(#585953, #b8bfcc); font-size: 13px; }
+summary span { float: right; font-weight: 400; color: var(--ink-soft); }
+p, small { color: var(--ink-soft); font-size: 13px; }
 ul { list-style: none; margin: 0; padding: 0; }
-li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 0; border-top: 1px solid light-dark(#eeedea, #262932); }
+li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
 .filename { flex: 1 1 150px; overflow-wrap: anywhere; }
 .filename small { display: block; }
 button { font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid light-dark(#d6d7ce, #404550); border-radius: 6px; background: var(--ui-surface); color: light-dark(#242721, #e8e9ee); cursor: pointer; }

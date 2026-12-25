@@ -1,18 +1,22 @@
 :root {
-  --ui-bg: light-dark(#fcfcfc, #151619);
-  --ui-surface: light-dark(#fff, #1c1e23);
-  --ui-surface-soft: light-dark(#f4f4f5, #292c33);
-  --ui-hover: light-dark(#f0f0f2, #30333b);
-  --ui-selected: light-dark(#ececef, #363a43);
-  --ui-ink: light-dark(#0d0d0d, #f1f2f5);
-  --ui-ink-hover: light-dark(#2f2f2f, #d8dae0);
-  --ui-ink-soft: light-dark(#565869, #c2c6d0);
-  --ui-ink-dim: light-dark(#8e8ea0, #a5adbc);
-  --ui-accent: light-dark(#4d6bfe, #92aeff);
+  --ui-bg: light-dark(#fff, #12151c);
+  --ui-nav: light-dark(#f1f5fc, #191e28);
+  --ui-surface: light-dark(#fff, #181d26);
+  --ui-surface-soft: light-dark(#f5f7fb, #212937);
+  --ui-hover: light-dark(#e7eef9, #273143);
+  --ui-selected: light-dark(#d9e8ff, #293e60);
+  --ui-ink: light-dark(#141b29, #edf1f9);
+  --ui-ink-hover: light-dark(#313f55, #d7e1f2);
+  --ui-ink-soft: light-dark(#4d5d76, #bdc9da);
+  --ui-ink-dim: light-dark(#66758c, #9caec6);
+  --ui-accent: light-dark(#115be1, #96bdff);
+  --ui-primary: light-dark(#1061ef, #376fe2);
+  --ui-primary-hover: light-dark(#084ecc, #2b5ec6);
+  --ui-tint: light-dark(#eff6ff, #1e2c43);
   --ui-danger: light-dark(#b4341a, #ff9186);
   --ui-error: light-dark(#d14343, #ff9488);
   --ui-warning-bg: light-dark(#fff7ed, #392823);
-  --ui-edge: 0 0 0;
+  --ui-edge: 29 53 89;
 }
 :root[data-theme="dark"] { --ui-edge: 255 255 255; }
 button { color: inherit; }
@@ -31,15 +35,15 @@ body,
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
-    'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color: var(--ui-ink);
   background: var(--ui-bg);
 }
 
-/* 全站主题令牌：参照 ChatGPT 的 252 底 + 微边框，强调色取 DeepSeek 蓝 */
+/* 页面和组件共用的语义颜色。 */
 :root {
   --bg: var(--ui-bg);
   --surface: var(--ui-surface);
@@ -47,8 +51,8 @@ body {
   --ink: var(--ui-ink);
   --ink-soft: var(--ui-ink-soft);
   --ink-dim: var(--ui-ink-dim);
-  --line: rgb(var(--ui-edge) / 0.1);
-  --line-soft: rgb(var(--ui-edge) / 0.06);
+  --line: rgb(var(--ui-edge) / 0.13);
+  --line-soft: rgb(var(--ui-edge) / 0.08);
   --brand: var(--ui-ink);
   --accent: var(--ui-accent);
   --radius-pill: 999px;
@@ -67,9 +71,12 @@ a {
   color: inherit;
 }
 
-textarea {
-  font-family: inherit;
+textarea, input, select { font-family: inherit; }
+:where(button, a, summary, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
 }
+::selection { background: light-dark(#cce1ff, #365584); }
 .katex-display {
   max-width: 100%;
   overflow: auto hidden;
@@ -87,12 +94,12 @@ mark.linked-source,mark.quote-hit:hover {background:#ffc15c!important;color:#312
 
 /* 资料阅读与批注共用同一组颜色，不改变站点其余页面。 */
 .document-reader, .annotation-card {
-  --accent: light-dark(#3459da, #a4b8ff);
+  --accent: var(--ui-accent);
   --surface: light-dark(#fff, #1c2230);
   --surface-soft: light-dark(#edf2ff, #27344e);
   --ink: light-dark(#1c2943, #edf2ff);
   --ink-soft: light-dark(#58667c, #c1cce0);
   --ink-dim: var(--ink-soft);
   --line: light-dark(#dfe5ef, #38455d);
-  --reader-radius: 12px;
+  --reader-radius: 9px;
 }
